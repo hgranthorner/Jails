@@ -138,8 +138,10 @@ def using_only_and_except_filter_members(s):
 
 @test("language")
 def local_using_respects_filters(s):
-    labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "local_using"))]
-    assert "py" in labels and "label" in labels and "pz" not in labels, labels
+    r = s.request("textDocument/completion", s.at("main.jai", "local_using"))
+    items = r["items"] if isinstance(r, dict) else r  # Large lists come back filtered by the "p" prefix.
+    labels = [c["label"] for c in items]
+    assert "py" in labels and "px" in labels and "pz" not in labels, labels
 
 
 def accept_completion(s, marker, label):

@@ -653,15 +653,43 @@ add_basic_keywords :: (completions: *[..]LSP_Completion_Item) {
     // array_add(completions, .{label="#symmetric", insertText="#symmetric", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
 }
 
-send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*Declaration, should_add_basic_keywords := false, extra: []LSP_Completion_Item = .[]) {
+// Lists longer than this are filtered on the server by the word being typed and sent as
+// incomplete, so the client asks again as the user types. (Importing POSIX alone brings ~10k
+// names into scope; sending them all was ~6MB per request.)
+MAX_COMPLETION_ITEMS :: 500;
+
+send_completions_decls :: (request: LSP_Request_Message_Completion, decls_in: []*Declaration, should_add_basic_keywords := false, extra: []LSP_Completion_Item = .[]) {
     completions: [..]LSP_Completion_Item;
     defer array_free(completions);
 
-    array_add(*completions, ..extra);
-
+    fixed: [..]LSP_Completion_Item; // Named arguments, keywords: cheap, already built.
+    array_add(*fixed, ..extra);
     if should_add_basic_keywords {
-        add_basic_keywords(*completions);
+        add_basic_keywords(*fixed);
     }
+
+    decls := decls_in;
+    is_incomplete := false;
+
+    if fixed.count + decls.count > MAX_COMPLETION_ITEMS {
+        is_incomplete = true;
+        prefix := completion_prefix(request);
+
+        // Prefix matches first, then fuzzy (subsequence) matches; stop at the cap.
+        matching: [..]*Declaration;
+        for decls if matches_prefix(it.name, prefix) array_add(*matching, it);
+        for decls if !matches_prefix(it.name, prefix) && matches_fuzzy(it.name, prefix) array_add(*matching, it);
+
+        kept: [..]LSP_Completion_Item;
+        for fixed if matches_prefix(it.label, prefix) || matches_fuzzy(it.label, prefix) array_add(*kept, it);
+        fixed = kept;
+
+        room := max(MAX_COMPLETION_ITEMS - fixed.count, 0);
+        if matching.count > room matching.count = room;
+        decls = matching;
+    }
+
+    array_add(*completions, ..fixed);
 
     ast_print_to_string :: (node: *Node) -> string {
         builder: String_Builder;
@@ -718,7 +746,50 @@ send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*De
         array_add(*completions, item);
     }
 
-    lsp_respond(request.id, completions);
+    if is_incomplete {
+        lsp_respond(request.id, LSP_Completion_List.{isIncomplete = true, items = completions});
+    } else {
+        lsp_respond(request.id, completions);
+    }
+}
+
+LSP_Completion_List :: struct {
+    isIncomplete: bool;
+    items: []LSP_Completion_Item;
+}
+
+// The identifier characters right before the cursor.
+completion_prefix :: (request: LSP_Request_Message_Completion) -> string {
+    file := get_file(normalize_path(request.params.textDocument.uri,, temp));
+    if !file return "";
+    cursor := lsp_location_to_node_location(request.params.position, file.path);
+    line := get_line_text(file.content, file.line_starts, cursor.l0);
+    end := min(cursor.c0, line.count);
+    start := end;
+    while start > 0 {
+        c := line[start - 1];
+        if !((c >= #char "a" && c <= #char "z") || (c >= #char "A" && c <= #char "Z") || (c >= #char "0" && c <= #char "9") || c == #char "_") break;
+        start -= 1;
+    }
+    return slice(line, start, end - start);
+}
+
+lower :: inline (c: u8) -> u8 { return ifx c >= #char "A" && c <= #char "Z" then c + 32 else c; }
+
+matches_prefix :: (name: string, prefix: string) -> bool {
+    if prefix.count > name.count return false;
+    for 0..prefix.count-1 if lower(name[it]) != lower(prefix[it]) return false;
+    return true;
+}
+
+// Every character of `pattern` appears in `name`, in order (case-insensitive).
+matches_fuzzy :: (name: string, pattern: string) -> bool {
+    i := 0;
+    for 0..name.count-1 {
+        if i == pattern.count break;
+        if lower(name[it]) == lower(pattern[i]) i += 1;
+    }
+    return i == pattern.count;
 }
 
 LSP_Request_Message_Completion_Resolve :: struct {
