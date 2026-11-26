@@ -477,6 +477,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_selection_range(body);
 
+        case "textDocument/documentLink";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Document_Link,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/documentLink message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_document_link(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -741,6 +751,7 @@ main :: () {
 #load "type_definition.jai";
 #load "folding.jai";
 #load "selection_range.jai";
+#load "document_link.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

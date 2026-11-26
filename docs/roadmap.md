@@ -176,7 +176,7 @@ for code (a null pointer would serialize as `"kind": null`).
 Struct already exists (`LSP_Selection_Range_Client_Capabilities`). For each position, node at
 location → chain of `parent` ranges, deduplicating identical ranges.
 
-### [ ] 2.3 Document links (`textDocument/documentLink`)
+### [x] 2.3 Document links (`textDocument/documentLink`)
 Make `#import "X"` and `#load "file.jai"` strings clickable, reusing
 `get_module_import_path` and the load resolution from `goto.jai`.
 
