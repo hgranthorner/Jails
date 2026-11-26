@@ -10,7 +10,7 @@ Diagnostics :: struct {
     pending: bool;
     quit: bool;
 
-    previously_errored_file: string;
+    published_uris: [..]string; // Files we last published non-empty diagnostics for (heap).
 }
 
 diagnostics: Diagnostics;
@@ -86,21 +86,6 @@ resolve_jai_executable :: () -> string, bool {
     return "", false;
 }
 
-reset_diagnostics :: () {
-    if diagnostics.previously_errored_file {
-        lsp_send(LSP_Client_Message(LSP_Publish_Diagnostics).{
-            method="textDocument/publishDiagnostics",
-            params = .{
-                uri = diagnostics.previously_errored_file,
-                diagnostics = LSP_Diagnostic.[]
-            }
-        });
-    }
-}
-
-// Currently, parse only the first error (maybe parsing multiple errors is not that useful because Jai mostly report one error at a time)
-// @TODO: Make it work with multiple errors
-// @todo: add support for warnings
 run_diagnostics_now :: () {
     if server.build_root.count == 0 return;
     build_root_absolute := join(server.project_root, server.build_root, separator="/");
@@ -139,9 +124,7 @@ run_diagnostics_now :: () {
 
     array_add(*command, "---", "import_dir", server.diagnostics_metaprogram_path);
 
-    reset_diagnostics();
-
-    result, _, error, timeout_reached := run_command(..command, working_directory=server.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
+    result, output, error, timeout_reached := run_command(..command, working_directory=server.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
     if timeout_reached {
         log_error("Diagnostics: the compiler did not finish within % ms, skipping diagnostics for this run.", DIAGNOSTICS_TIMEOUT_MS);
         return;
@@ -152,95 +135,210 @@ run_diagnostics_now :: () {
         return;
     }
 
-    if result.exit_code == 0 {
-        return;
+    compiler_output := tprint("%\n%", output, error);
+    parsed := parse_compiler_diagnostics(compiler_output);
+
+    if result.exit_code != 0 && parsed.count == 0 {
+        log_error("Diagnostics: the compiler failed without a locatable error:\n%", compiler_output);
     }
 
-    lines := split(error, "\n");
-    defer array_free(lines);
+    publish_compiler_diagnostics(parsed);
+}
 
-    file: string;
-    diagnostic: LSP_Diagnostic;
+Compiler_Message :: struct {
+    path: string;
+    line: int;        // 1-based
+    column: int;      // 1-based, bytes
+    width: int;       // Number of ^ under the snippet (0 if none).
+    severity: LSP_Diagnostic_Severity;
+    message: string;
+    related: [..]Compiler_Message;
+}
 
-    ERROR_MARKER :: ": Error:";
-    // Get the first error
-    for output_line: lines {
-        if !contains(output_line, ERROR_MARKER) continue;
+// Parses `path:line,column: Error|Warning|Info: message` blocks. Info blocks attach to the
+// preceding error/warning as related information. Allocates in temp.
+parse_compiler_diagnostics :: (text: string) -> []Compiler_Message {
+    push_allocator(temp);
 
-        message_index := find_index_from_right(output_line, ERROR_MARKER);
-        message := slice(output_line, message_index + ERROR_MARKER.count, output_line.count - message_index);
-        rest := slice(output_line, 0, message_index);
+    messages: [..]Compiler_Message;
 
-        ok: bool;
-        location: string;
-        ok, file, location = split_from_right(rest, ":");
-        file = replace(file, "//", "/",, temp);
-        if !ok continue;
+    // The block a following caret line (`^^^`) belongs to: messages[last_message] itself, or
+    // its last related Info when last_related_too is set.
+    last_message := -1;
+    last_related_too := false;
+    awaiting_caret := false;
 
-        line_and_character := split(location, ",");
-        if line_and_character.count < 2 continue;
+    lines := split(text, "\n");
+    for raw_line: lines {
+        line := trim_right(raw_line, "\r");
 
-        line, l_ok := parse_int(*line_and_character[0], u32);
-        if !l_ok continue;
-
-        character, c_ok := parse_int(*line_and_character[1], u32);
-        if !c_ok continue;
-
-        diagnostic.message = message;
-        diagnostic.severity = xx LSP_Diagnostic_Severity.ERROR;
-
-        diagnostic.range.start.line = line-1;
-        diagnostic.range.start.character = character-1;
-    }
-
-    if file.count == 0 {
-        log_error("Diagnostics: the compiler failed without a locatable error:\n%", error);
-        return;
-    }
-
-    highlight_found := false;
-    highlighted_chars: u32;
-
-    for line: lines {
-        if highlight_found || !contains(line, #char "^") continue;
-
-        for char: cast([]u8) line {
-            if char != #char "^" continue;
-            highlighted_chars += 1;
+        header_ok, message := parse_compiler_header(line);
+        if header_ok {
+            if message.severity == .INFORMATION {
+                if last_message < 0 continue;
+                array_add(*messages[last_message].related, message);
+                last_related_too = true;
+            } else {
+                array_add(*messages, message);
+                last_message = messages.count - 1;
+                last_related_too = false;
+            }
+            awaiting_caret = true;
+            continue;
         }
 
-        highlight_found = true;
-    }
+        if !awaiting_caret continue;
 
-    // The compiler reports byte columns; convert to the negotiated encoding using the file on
-    // disk (diagnostics run on save, so disk matches the editor). Don't touch server.files here,
-    // this runs on the diagnostics thread.
-    start_byte := cast(int) diagnostic.range.start.character;
-    end_byte := start_byte + highlighted_chars;
-    file_content, read_ok := read_entire_file(file, log_errors=false);
-    defer free(file_content);
-    line_text := ifx read_ok then get_line_text(file_content, diagnostic.range.start.line) else "";
-
-    diagnostic.range.end.line = diagnostic.range.start.line;
-    diagnostic.range.start.character = xx byte_column_to_lsp_column(line_text, start_byte);
-    diagnostic.range.end.character = xx byte_column_to_lsp_column(line_text, end_byte);
-
-    diagnostics_to_publish: [1]LSP_Diagnostic;
-    diagnostics_to_publish[0] = diagnostic;
-
-    file = path_to_lsp_path(normalize_path(file,, temp)); // split_from_right and slice don't allocate memory so copy the file in case the string with compiler output is freed
-
-    lsp_send(LSP_Client_Message(LSP_Publish_Diagnostics).{
-        method="textDocument/publishDiagnostics",
-        params = .{
-            uri = file,
-            diagnostics = diagnostics_to_publish
+        stripped := trim(line);
+        if stripped.count > 0 && is_all_carets(stripped) {
+            owner := *messages[last_message];
+            if last_related_too owner = *owner.related[owner.related.count - 1];
+            owner.width = stripped.count;
+            awaiting_caret = false;
         }
-    });
-
-    if file != diagnostics.previously_errored_file {
-        free(diagnostics.previously_errored_file);
     }
 
-    diagnostics.previously_errored_file = file;
+    // The compiler sometimes reports the same error twice.
+    unique: [..]Compiler_Message;
+    for message: messages {
+        duplicate := false;
+        for unique {
+            if it.path == message.path && it.line == message.line && it.column == message.column && it.message == message.message {
+                duplicate = true;
+                break;
+            }
+        }
+        if !duplicate array_add(*unique, message);
+    }
+
+    return unique;
+}
+
+#scope_file
+
+is_all_carets :: (s: string) -> bool {
+    for cast([]u8) s if it != #char "^" return false;
+    return true;
+}
+
+parse_compiler_header :: (line: string) -> bool, Compiler_Message {
+    message: Compiler_Message;
+
+    MARKERS :: string.[": Error: ", ": Warning: ", ": Info: "];
+    SEVERITIES :: LSP_Diagnostic_Severity.[.ERROR, .WARNING, .INFORMATION];
+
+    marker_index := -1;
+    marker_at := -1;
+    for MARKERS {
+        index := find_index_from_left(line, it);
+        if index >= 0 && (marker_at < 0 || index < marker_at) {
+            marker_index = it_index;
+            marker_at = index;
+        }
+    }
+    if marker_index < 0 return false, message;
+
+    location := slice(line, 0, marker_at);
+    message.message = trim(slice(line, marker_at + MARKERS[marker_index].count, line.count - marker_at - MARKERS[marker_index].count));
+    message.severity = SEVERITIES[marker_index];
+
+    // location = path:line,column (the path itself may contain ':' on Windows).
+    colon := find_index_from_right(location, #char ":");
+    if colon < 0 return false, message;
+
+    line_and_column := split(slice(location, colon + 1, location.count - colon - 1), ",");
+    if line_and_column.count < 2 return false, message;
+
+    line_number, line_ok := parse_int(*line_and_column[0]);
+    column, column_ok := parse_int(*line_and_column[1]);
+    if !line_ok || !column_ok return false, message;
+
+    message.path = normalize_path(replace(slice(location, 0, colon), "//", "/"));
+    message.line = line_number;
+    message.column = column;
+    return true, message;
+}
+
+to_lsp_range :: (message: Compiler_Message, file_lines: *Table(string, string)) -> LSP_Range {
+    found, content := table_find(file_lines, message.path);
+    if !found {
+        content = read_entire_file(message.path, log_errors=false,, temp);
+        table_set(file_lines, message.path, content);
+    }
+
+    line_index := max(message.line - 1, 0);
+    line_text := get_line_text(content, line_index);
+    start_byte := max(message.column - 1, 0);
+    end_byte := start_byte + max(message.width, 1);
+
+    range: LSP_Range;
+    range.start.line = xx line_index;
+    range.end.line = xx line_index;
+    range.start.character = xx byte_column_to_lsp_column(line_text, start_byte);
+    range.end.character = xx byte_column_to_lsp_column(line_text, end_byte);
+    return range;
+}
+
+publish_compiler_diagnostics :: (messages: []Compiler_Message) {
+    push_allocator(temp);
+
+    file_contents: Table(string, string);
+
+    Per_File :: struct {
+        uri: string;
+        diagnostics: [..]LSP_Diagnostic;
+    }
+    per_file: [..]Per_File;
+
+    for message: messages {
+        diagnostic: LSP_Diagnostic;
+        diagnostic.range = to_lsp_range(message, *file_contents);
+        diagnostic.severity = xx message.severity;
+        diagnostic.message = message.message;
+        diagnostic.source = "jai";
+
+        if message.related.count > 0 {
+            related := NewArray(message.related.count, LSP_Diagnostic_Related_Information);
+            for message.related {
+                related[it_index].location.uri = path_to_lsp_path(it.path);
+                related[it_index].location.range = to_lsp_range(it, *file_contents);
+                related[it_index].message = it.message;
+            }
+            diagnostic.relatedInformation = related;
+        }
+
+        uri := path_to_lsp_path(message.path);
+        group: *Per_File;
+        for * per_file if it.uri == uri { group = it; break; }
+        if !group {
+            group = array_add(*per_file);
+            group.uri = uri;
+        }
+        array_add(*group.diagnostics, diagnostic);
+    }
+
+    for per_file {
+        lsp_send(LSP_Client_Message(LSP_Publish_Diagnostics).{
+            method = "textDocument/publishDiagnostics",
+            params = .{ uri = it.uri, diagnostics = it.diagnostics },
+        });
+    }
+
+    // Clear files that had diagnostics last time but not now.
+    for old: diagnostics.published_uris {
+        still := false;
+        for per_file if it.uri == old { still = true; break; }
+        if still continue;
+
+        lsp_send(LSP_Client_Message(LSP_Publish_Diagnostics).{
+            method = "textDocument/publishDiagnostics",
+            params = .{ uri = old, diagnostics = LSP_Diagnostic.[] },
+        });
+    }
+
+    // Remember what we published (heap, survives the temp reset).
+    for diagnostics.published_uris free(it,, context.default_allocator);
+    array_reset(*diagnostics.published_uris);
+    diagnostics.published_uris.allocator = context.default_allocator;
+    for per_file array_add(*diagnostics.published_uris, copy_string(it.uri,, context.default_allocator));
 }

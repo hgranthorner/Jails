@@ -250,10 +250,10 @@ LSP_Diagnostic :: struct {
     // code: *string; // @NOTE: potentionaly int
     severity: s64; // *LSP_Diagnostic_Severity;
     // codeDescription: LSP_Code_Description;
-    // source: *string;
+    source: string;
     message: string;
     // tags: *[]LSP_Diagnostic_Tag; //
-    // relatedInformation: *[]LSP_Diagnostic_Related_Information;
+    relatedInformation: []LSP_Diagnostic_Related_Information;
     // data: *Any;
 }
 

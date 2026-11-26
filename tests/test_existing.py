@@ -197,3 +197,39 @@ def diagnostics_report_compiler_errors(s):
     assert diags[0]["range"] == {"start": d.pos("err_start"), "end": d.pos("err_end")}, diags[0]
     assert "undeclared_thing" in diags[0]["message"]
     assert diags[0]["severity"] == 1
+
+
+def wait_diagnostics(s, rel="main.jai", predicate=lambda diags: True, timeout=60):
+    uri = s.doc(rel).uri
+    note = s.client.wait_for_notification(
+        lambda n: n["method"] == "textDocument/publishDiagnostics" and n["params"]["uri"] == uri
+        and predicate(n["params"]["diagnostics"]), timeout=timeout)
+    return note["params"]["diagnostics"]
+
+
+@test("redeclared", slow=True)
+def diagnostics_include_related_information(s):
+    diags = wait_diagnostics(s)
+    d = s.doc("main.jai")
+    assert len(diags) == 1, "duplicate compiler errors should be merged: %s" % diags
+    diag = diags[0]
+    assert diag["message"] == "Redeclaration of 'x'.", diag
+    assert diag["source"] == "jai"
+    assert diag["range"]["start"] == d.pos("second"), diag
+    assert s.text_at("main.jai", diag["range"]) == "x"
+    (related,) = diag["relatedInformation"]
+    assert related["location"]["uri"] == d.uri
+    assert related["location"]["range"]["start"] == d.pos("first"), related
+    assert "first declaration" in related["message"], related
+
+
+@test("broken", slow=True, fresh=True)
+def diagnostics_are_cleared_after_fix(s):
+    assert wait_diagnostics(s, predicate=lambda diags: len(diags) == 1)
+    d = s.open("main.jai")
+    fixed = d.text.replace("undeclared_thing", "x")
+    with open(d.path, "w", encoding="utf-8") as f:
+        f.write(fixed)
+    s.client.notify("textDocument/didChange", {"textDocument": {"uri": d.uri, "version": 2}, "contentChanges": [{"text": fixed}]})
+    s.client.notify("textDocument/didSave", {"textDocument": {"uri": d.uri}})
+    assert wait_diagnostics(s, predicate=lambda diags: diags == []) == []

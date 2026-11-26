@@ -196,7 +196,7 @@ the 3.8k-line `jai_parser/parser.jai`, so `range`/`delta` aren't needed yet.
 
 ## Phase 3 — Diagnostics quality
 
-### [ ] 3.1 Severity and related information
+### [x] 3.1 Severity and related information
 `diagnostics.jai:190` hard-codes ERROR.
 - Inspect what `metaprogram/jails_diagnostics.jai` receives from the compiler (`Message_Error`
   and friends) and forward warnings as WARNING.
@@ -204,6 +204,12 @@ the 3.8k-line `jai_parser/parser.jai`, so `range`/`delta` aren't needed yet.
   `relatedInformation`.
 - Clear diagnostics for files that no longer have errors (verify current behavior around
   `previously_errored_file` handles multiple files).
+
+Landed: the compiler output is parsed in full (`parse_compiler_diagnostics`). Every
+`Error`/`Warning` becomes a diagnostic (duplicates merged), and `Info` blocks become
+`relatedInformation`. Diagnostics are grouped per file, and files that no longer have errors
+are cleared after the build instead of before it, so the editor no longer flickers. Warnings
+are parsed, but no test produces one yet.
 
 ### [ ] 3.2 Watched files and config reload
 - Register for `workspace/didChangeWatchedFiles` on `**/*.jai` and `jails.json`
