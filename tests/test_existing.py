@@ -252,3 +252,18 @@ def diagnostics_report_progress(s):
 def diagnostics_run_even_if_progress_is_never_acknowledged(s):
     wait_diagnostics(s, predicate=lambda diags: len(diags) == 1)
     assert not any(n.get("method") == "$/progress" for n in s.client.notifications)
+
+
+@test("basic")
+def definition_picks_the_matching_overload(s):
+    for marker, signature in [("overload_int", "(x: int)"), ("overload_string", "(x: string)")]:
+        defs = s.definitions(s.at("main.jai", marker))
+        assert len(defs) == 1, (marker, defs)
+        assert signature in s.text_at(*defs[0]), (marker, s.text_at(*defs[0]))
+
+
+@test("basic")
+def definition_returns_all_overloads_when_ambiguous(s):
+    defs = s.definitions(s.at("main.jai", "overload_unknown"))
+    texts = [s.text_at(*d).split("\n")[0] for d in defs]
+    assert len(texts) == 3 and all(t.startswith("describe :: (x: ") for t in texts), texts

@@ -90,7 +90,7 @@ def references_to_parameter_include_named_argument(s):
 def references_to_struct_literal_member(s):
     found = refs(s, "lit_member")
     assert lines_in(found, "shapes.jai") == [line_of(s, "shapes.jai", "w: float"), line_of(s, "shapes.jai", "r.w * r.h")]
-    assert lines_in(found, "main.jai") == [line_of(s, "main.jai", "rect := Rect.{")]
+    assert lines_in(found, "main.jai") == [line_of(s, "main.jai", "rect := Rect.{w"), line_of(s, "main.jai", "ibe(rect.w)")]
 
 
 @test("basic")

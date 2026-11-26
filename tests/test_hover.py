@@ -91,3 +91,12 @@ def hover_range_after_non_ascii(s):
     r = hover(s, "call")
     assert code_and_doc(r)[0] == "greet :: (name: string) -> string"
     assert s.text_at("main.jai", r["range"]) == "greet"
+
+
+@test("basic")
+def hover_lists_all_candidate_overloads(s):
+    code, _ = code_and_doc(hover(s, "overload_unknown"))
+    assert code.split("\n") == ["describe :: (x: int) -> string", "describe :: (x: string) -> string",
+                                "describe :: (x: float) -> string"], code
+    code, _ = code_and_doc(hover(s, "overload_int"))
+    assert code == "describe :: (x: int) -> string", code

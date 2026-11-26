@@ -21,6 +21,15 @@ handle_hover :: (request: LSP_Request_Message_Hover) {
     builder: String_Builder;
     append(*builder, "```jai\n");
     append(*builder, hover_code(target));
+
+    // Several overloads could match the call: list them all.
+    cursor := resolve_at_position(file, request.params.position);
+    if cursor.ident && cursor.targets.count > 1 {
+        for 1..min(cursor.targets.count, 8)-1 {
+            append(*builder, "\n");
+            append(*builder, hover_code(cursor.targets[it]));
+        }
+    }
     append(*builder, "\n```");
 
     doc := doc_comment_for(target);

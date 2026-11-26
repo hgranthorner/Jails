@@ -55,3 +55,14 @@ helper :: () {
     player: Player;
     player.health = 1;
 }
+
+describe :: (x: int) -> string { return "int"; }
+describe :: (x: string) -> string { return x; }
+describe :: (x: float) -> string { return "float"; }
+
+overloads :: () {
+    rect := Rect.{1, 2};
+    print("%\n", descr/*|overload_int*/ibe(1));
+    print("%\n", descr/*|overload_string*/ibe("s"));
+    print("%\n", descr/*|overload_unknown*/ibe(rect.w)); // Can't infer float here, so all overloads are candidates.
+}

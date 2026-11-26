@@ -253,10 +253,14 @@ Landed type hints in `server/inlay_hints.jai`. Parameter-name hints are not done
 `inferred_type_name` (in `hover.jai`), because `get_path_type` returns null for members of
 builtin type (`other.health` with `health: int`). It's shared with hover.
 
-### [ ] 4.2 Multiple definition results / overloads
+### [x] 4.2 Multiple definition results / overloads
 When an identifier resolves to several procedure declarations, try
 `get_best_overload_for_procedure_call`; if it can't decide, return all locations
 (array of `Location`) so the editor shows a picker.
+
+Landed in `resolve_procedure_call`: each overload is scored by how many leading argument types
+match. A unique best is returned alone, otherwise all tied overloads are returned. Hover lists
+every candidate signature. References count an ambiguous call as a use of each candidate.
 
 ### [ ] 4.3 Completion polish
 - Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and

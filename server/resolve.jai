@@ -80,8 +80,8 @@ resolve_identifier :: (ident: *Identifier) -> []*Node {
     handled, target = resolve_dot_member(ident);
     if handled return single(target);
 
-    handled, target = resolve_procedure_call(ident);
-    if handled return single(target);
+    handled_call, overloads := resolve_procedure_call(ident);
+    if handled_call return overloads;
 
     decls := get_identifier_decls(ident);
     nodes := NewArray(decls.count, *Node);
@@ -222,26 +222,53 @@ resolve_dot_member :: (ident: *Identifier) -> handled: bool, target: *Node {
     return true, get_member_in(type, ident);
 }
 
-// `foo(...)`: pick the best overload.
-resolve_procedure_call :: (ident: *Identifier) -> handled: bool, target: *Node {
-    if !ident.parent || ident.parent.kind != .PROCEDURE_CALL return false, null;
+// `foo(...)`: the overloads that fit the call. One if a single overload matches every argument
+// type, otherwise every overload tied for the most leading matching arguments.
+resolve_procedure_call :: (ident: *Identifier) -> handled: bool, targets: []*Node {
+    if !ident.parent || ident.parent.kind != .PROCEDURE_CALL return false, .[];
 
     proc_call := cast(*Procedure_Call) ident.parent;
-    if proc_call.procedure != ident return false, null;
+    if proc_call.procedure != ident return false, .[];
 
     decls := get_identifier_decls(ident);
-    if decls.count == 0 return false, null;
+    if decls.count == 0 return false, .[];
 
-    procedures: [..]*Procedure;
-    for proc_decl: decls {
-        type := get_node_type(proc_decl, stop_at_procedure=true);
+    Candidate :: struct {
+        decl: *Node;
+        score: int; // Leading arguments whose types match; -1 if the call can't fit.
+    }
+    candidates: [..]Candidate;
+
+    for decl: decls {
+        type := get_node_type(decl, stop_at_procedure=true);
         if !type || type.kind != .PROCEDURE continue;
-        array_add(*procedures, cast(*Procedure) type);
+        procedure := cast(*Procedure) type;
+        if !procedure.parent continue;
+
+        score := -1;
+        if proc_call.arguments.count <= procedure.arguments.count {
+            score = 0;
+            for call_arg, index: proc_call.arguments {
+                if !is_same_type(get_node_type(procedure.arguments[index]), get_node_type(call_arg)) break;
+                score += 1;
+            }
+        }
+        array_add(*candidates, .{procedure.parent, score});
     }
 
-    if procedures.count == 0 return false, null;
+    if candidates.count == 0 return false, .[];
 
-    best := procedures[get_best_overload_for_procedure_call(procedures, proc_call)];
-    if !best.parent return false, null;
-    return true, best.parent;
+    best := -2;
+    for candidates best = max(best, it.score);
+
+    result: [..]*Node;
+    for candidates if it.score == best array_add(*result, it.decl);
+
+    // A unique full match wins outright; otherwise keep the ties (or everything if nothing fits).
+    if best < 0 {
+        array_reset(*result);
+        for candidates array_add(*result, it.decl);
+    }
+
+    return true, result;
 }
