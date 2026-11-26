@@ -104,6 +104,10 @@ todo.md               older language-support todo list
   `get_node_by_location(file, loc, kind_filter)`.
 - **Comparing declarations**: use `same_declaration(a, b)`, not `==`. Some lookups synthesize
   a new `Declaration` each time (enum members without values).
+- **jaison and `\u` escapes**: surrogate pairs decode to invalid UTF-8 (CESU-8). Text from
+  the client that may contain them (document contents) must go through
+  `repair_surrogate_pairs`. Tests send raw UTF-8 by default. Use the session option
+  `ensure_ascii=True` to test escaped input.
 - **Reserved words** like `context` can't be field names. Use another name with
   `@JsonName(context)`.
 - **Printing AST**: `ast_print(*builder, node)` from `jai_parser/ast_print.jai`.

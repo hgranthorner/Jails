@@ -137,3 +137,43 @@ comment_end_line :: (comment: Comment_Token) -> int {
     if comment.l1 > comment.l0 && comment.c1 == 0 return comment.l1 - 1;
     return comment.l1;
 }
+
+// jaison decodes a JSON surrogate pair ("\ud83d\ude00") as two separate 3-byte sequences
+// (CESU-8) instead of one 4-byte UTF-8 character. Rewrite such pairs in place; the result is
+// never longer than the input. Only matters for clients that escape non-ASCII text.
+repair_surrogate_pairs :: (text: *string) {
+    s := text.*;
+    if s.count < 6 return;
+
+    is_high :: (s: string, i: int) -> bool { return s[i] == 0xED && s[i+1] >= 0xA0 && s[i+1] <= 0xAF; }
+    is_low  :: (s: string, i: int) -> bool { return s[i] == 0xED && s[i+1] >= 0xB0 && s[i+1] <= 0xBF; }
+
+    // Fast path: nothing to do for text without 0xED bytes.
+    found := false;
+    for 0..s.count-1 if s[it] == 0xED { found = true; break; }
+    if !found return;
+
+    read := 0;
+    write := 0;
+    while read < s.count {
+        if read + 5 < s.count && is_high(s, read) && is_low(s, read + 3) {
+            high := (cast(u32) (s[read+1] & 0x0F) << 6) | (cast(u32) (s[read+2] & 0x3F)); // low 10 bits of 0xD800..
+            low  := (cast(u32) (s[read+4] & 0x0F) << 6) | (cast(u32) (s[read+5] & 0x3F));
+            code_point := 0x10000 + (high << 10) + low;
+
+            s[write]   = xx (0xF0 | (code_point >> 18));
+            s[write+1] = xx (0x80 | ((code_point >> 12) & 0x3F));
+            s[write+2] = xx (0x80 | ((code_point >> 6) & 0x3F));
+            s[write+3] = xx (0x80 | (code_point & 0x3F));
+            write += 4;
+            read += 6;
+            continue;
+        }
+
+        s[write] = s[read];
+        write += 1;
+        read += 1;
+    }
+
+    text.count = write;
+}

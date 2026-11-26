@@ -618,10 +618,12 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
             file_path := normalize_path(body.params.textDocument.uri,, temp);
 
             content := body.params.textDocument.text;
+            repair_surrogate_pairs(*content);
 
             create_memory_file(file_path, content);
 
-            parse_file(file_path);
+            // Force: the file may already be parsed from disk, but the editor's text wins.
+            parse_file(file_path, true);
             analyze_files();
             // run_diagnostics();
 
@@ -636,6 +638,7 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
             }
 
             file_path := normalize_path(body.params.textDocument.uri,, temp);
+            for * body.params.contentChanges repair_surrogate_pairs(*it.text);
             edit_memory_file(file_path, body.params.contentChanges);
             parse_file(file_path, true);
             analyze_files();

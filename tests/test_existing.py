@@ -300,3 +300,13 @@ def completion_resolve_for_members(s):
 def completion_resolve_for_keywords_is_unchanged(s):
     r = resolve_item(s, "local", "struct")
     assert r["label"] == "struct" and r["detail"] == "", r
+
+
+@test("basic", fresh=True)
+def did_open_uses_editor_text_over_disk(s):
+    # shapes.jai is already parsed from disk (loaded by main.jai). Open it with unsaved text.
+    d = s.doc("shapes.jai")
+    d.text = d.text + "\nunsaved_procedure :: () {}\n"
+    s.open("shapes.jai")
+    names = [x["name"] for x in s.request("workspace/symbol", {"query": "unsaved_procedure"})]
+    assert names == ["unsaved_procedure"], names

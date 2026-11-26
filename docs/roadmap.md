@@ -46,8 +46,11 @@ editor buffer agree. Found while writing it:
   partial name (`.GR|`) it falls back to the generic list.
 - ~~Go to definition on inferred enum values works in assignments but returns null in typed
   declarations (`c: Color = .BLUE`) and `case .RED`.~~ Fixed before 1.5.
-- `didOpen` doesn't re-parse a file already parsed from disk (non-forced `parse_file`), so an
-  editor buffer that differs from disk at open time is ignored until the first change.
+- ~~`didOpen` doesn't re-parse a file already parsed from disk (non-forced `parse_file`), so an
+  editor buffer that differs from disk at open time is ignored until the first change.~~ Fixed.
+  Fixing it exposed a jaison bug: it decodes `\uD83D\uDE00` surrogate pairs as two CESU-8
+  sequences, which then leaked into responses as invalid UTF-8. `repair_surrogate_pairs`
+  (positions.jai) fixes document text on didOpen/didChange. Worth reporting upstream.
 - A clean build publishes no diagnostics at all (fine for the client, worth knowing in tests).
 
 ### [x] 0.2 Protocol robustness

@@ -58,3 +58,24 @@ def document_symbol_ranges_are_converted(s):
     t = next((c for c in main.get("children", []) if c["name"] == "t"), None)
     if t is not None:  # Locals may or may not be reported; if they are, ranges must be right.
         assert s.text_at("main.jai", t["range"]).startswith("t := greet"), s.text_at("main.jai", t["range"])
+
+
+@test("unicode", ensure_ascii=True)
+def client_that_escapes_non_ascii_gets_valid_utf8_back(s):
+    # The client sends "\ud83d\ude00"-style escapes; jaison decodes surrogate halves separately
+    # (CESU-8), which the server repairs. Without that, responses contain invalid UTF-8 and the
+    # client's reader fails. Run the other non-ASCII checks over this session.
+    import test_hover, test_inlay_hints, test_semantic_tokens
+    check_definitions(s)
+    test_hover.hover_range_after_non_ascii(s)
+    test_inlay_hints.inlay_hint_positions_after_non_ascii(s)
+    test_semantic_tokens.semantic_tokens_positions_after_non_ascii(s)
+
+
+@test("unicode", ensure_ascii=True, fresh=True)
+def incremental_edit_with_escaped_emoji(s):
+    d = s.open("main.jai")
+    p = d.pos("use_t")
+    s.edit("main.jai", p, p, "😀")  # insert an emoji, sent as a surrogate pair escape
+    s.edit("main.jai", p, {"line": p["line"], "character": p["character"] + 2}, "")  # remove it again
+    check_definitions(s)

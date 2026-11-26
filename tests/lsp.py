@@ -167,7 +167,7 @@ class Fixture:
 class Client:
     """JSON-RPC over stdio to a jails process."""
 
-    def __init__(self, cwd, jai_path=None, extra_args=(), auto_respond=False):
+    def __init__(self, cwd, jai_path=None, extra_args=(), auto_respond=False, ensure_ascii=False):
         jai_path = jai_path or os.environ.get("JAI_PATH") or DEFAULT_JAI_PATH
         args = [SERVER_BIN, "-jai_path", jai_path, *extra_args]
         self.proc = subprocess.Popen(
@@ -176,6 +176,7 @@ class Client:
         )
         self.auto_respond = auto_respond  # Answer server->client requests with a null result.
         self.write_lock = threading.Lock()
+        self.ensure_ascii = ensure_ascii  # True: send non-ASCII as \u escapes (surrogate pairs).
         self.next_id = 1
         self.responses = {}
         self.notifications = []
@@ -242,7 +243,7 @@ class Client:
             self.cond.notify_all()
 
     def _send(self, msg):
-        self.send_body(json.dumps(msg).encode("utf-8"))
+        self.send_body(json.dumps(msg, ensure_ascii=self.ensure_ascii).encode("utf-8"))
 
     def send_body(self, body):
         """Send a raw (possibly malformed) message body with framing."""
