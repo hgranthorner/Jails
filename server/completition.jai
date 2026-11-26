@@ -38,6 +38,16 @@ handle_completitions :: (request: LSP_Request_Message_Completion) {
             return;
         }
 
+        // `.GR|`: a partially typed inferred enum value. Complete as if the cursor were on the `.`.
+        if cursor_node.kind == .IDENTIFIER && cursor_node.parent && cursor_node.parent.kind == .UNARY_OPERATION {
+            unary := cast(*Unary_Operation) cursor_node.parent;
+            if unary.operation == .DOT {
+                if handle_assignment_completitions(request, unary) return;
+                if handle_case_completions(request, unary) return;
+                if handle_types_in_declaration(request, unary) return;
+            }
+        }
+
         if handle_dot_completitions(request, cursor_node, cursor_location) {
             return;
         }

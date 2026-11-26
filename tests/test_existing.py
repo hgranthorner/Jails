@@ -149,6 +149,13 @@ def completion_of_inferred_enum_in_switch_case(s):
     assert completion_after_bare_dot(s, "enum_case") == ["RED", "GREEN", "BLUE"]
 
 
+@test("basic")
+def completion_of_partially_typed_inferred_enum(s):
+    for marker in ("enum_assign", "enum_decl", "enum_case"):
+        got = labels(s.request("textDocument/completion", s.at("main.jai", marker)))
+        assert got == ["RED", "GREEN", "BLUE"], (marker, got[:8])
+
+
 # --- signature help ------------------------------------------------------------
 
 @test("basic")

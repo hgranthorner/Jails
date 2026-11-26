@@ -42,8 +42,8 @@ There are no tests today; every later step depends on this.
 Landed as `tests/lsp.py` (client, fixtures, `/*|name*/` markers), `tests/run.py` (runner) and
 `tests/test_existing.py`. Fixtures are copied to a temp dir with markers stripped, so disk and
 editor buffer agree. Found while writing it:
-- Inferred-enum completion (`x = .`) only works when nothing is typed after the `.`; with a
-  partial name (`.GR|`) it falls back to the generic list.
+- ~~Inferred-enum completion (`x = .`) only works when nothing is typed after the `.`; with a
+  partial name (`.GR|`) it falls back to the generic list.~~ Fixed.
 - ~~Go to definition on inferred enum values works in assignments but returns null in typed
   declarations (`c: Color = .BLUE`) and `case .RED`.~~ Fixed before 1.5.
 - ~~`didOpen` doesn't re-parse a file already parsed from disk (non-forced `parse_file`), so an
