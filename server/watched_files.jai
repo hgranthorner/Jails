@@ -44,6 +44,9 @@ register_file_watchers :: () {
 }
 
 reload_project :: () {
+    // Config and roots outlive the request (and are read by the diagnostics thread), so never
+    // allocate them in the caller's temp storage.
+    push_allocator(context.default_allocator);
     log("Reloading project configuration.");
     load_project();
     invalidate_module_index();

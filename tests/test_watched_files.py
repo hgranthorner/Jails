@@ -90,3 +90,15 @@ def config_change_reloads_roots(s):
         json.dump(config, f)
     notify_changes(s, ("jails.json", CHANGED))
     assert symbols(s, "do_thing") == ["do_thing"]
+
+
+@test("basic", fresh=True)
+def config_reload_survives_later_requests(s):
+    # The reloaded config used to live in temp storage, which is reset after each message.
+    config_change_reloads_roots(s)
+    for _ in range(20):
+        s.request("textDocument/completion", s.at("main.jai", "local"))
+    assert symbols(s, "do_thing") == ["do_thing"]
+    d = s.open("main.jai")
+    s.client.notify("textDocument/didSave", {"textDocument": {"uri": d.uri}})  # diagnostics read the config
+    assert symbols(s, "make_player") == ["make_player"]
