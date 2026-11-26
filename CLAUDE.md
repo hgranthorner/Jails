@@ -26,12 +26,15 @@ jai build.jai - -vscode       # build + launch VS Code with the dev extension (m
 ```
 
 - Build after every change. A clean build has no errors. Treat new warnings as failures.
-- Tests: `python3 tests/run.py` (builds first, stdlib only, ~10s). Flags: `-k <substr>`,
-  `--slow` (also runs compiler-diagnostics tests), `--no-build`, `-v` (dump server logs).
-  Run `--slow` before every commit.
+- Tests: `python3 tests/run.py` (builds first, stdlib only, ~15s with `--slow`). Flags:
+  `-k <substr>`, `--slow` (also runs tests that invoke the real compiler), `--no-build`,
+  `-v` (dump server logs), `-j N` (parallel groups; `-j 1` runs serially). Run `--slow` before
+  every commit.
 - Writing tests: add `@test("<fixture>")` functions to `tests/test_*.py`. Fixtures are small
   Jai projects in `tests/fixtures/<name>/`. Mark cursor positions with `/*|name*/` and get them
-  with `s.at("main.jai", "name")`. Tests that edit documents (`s.edit`) need `fresh=True`.
+  with `s.at("main.jai", "name")`. Tests that edit documents (`s.edit`) or write fixture files
+  need `fresh=True`. Tests sharing a fixture's session run in order; everything else runs in
+  parallel, so don't rely on other tests' side effects.
   Assert on the text a returned range covers (`s.text_at(rel, range)`), not raw line numbers.
 - Smoke test on a real project: `python3 tests/smoke.py <dir>` opens every `.jai` file and fires
   every request type at random positions, then reports crashes, error logs and slow requests.

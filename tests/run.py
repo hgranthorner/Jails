@@ -7,6 +7,7 @@ Usage:
     python3 tests/run.py --slow          # also run slow tests (compiler diagnostics)
     python3 tests/run.py --no-build      # skip `jai build.jai`
     python3 tests/run.py -v              # print server logs for every test
+    python3 tests/run.py -j 1            # run serially
 
 Tests live in tests/test_*.py and are plain functions decorated with @test("<fixture>").
 Each receives a Session (see lsp.py) for that fixture. Tests sharing a fixture share one
@@ -14,7 +15,9 @@ server process unless they pass fresh=True (use that for tests that edit documen
 """
 
 import argparse
+import concurrent.futures
 import importlib.util
+import threading
 import os
 import subprocess
 import sys
@@ -80,6 +83,8 @@ def main():
     ap.add_argument("--slow", action="store_true")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("-j", "--jobs", type=int, default=max(2, (os.cpu_count() or 4) // 2),
+                    help="parallel test groups (default: half the CPUs)")
     args = ap.parse_args()
 
     if not args.no_build:
@@ -92,40 +97,60 @@ def main():
     tests = [t for t in REGISTRY if args.filter in t["name"] and (args.slow or not t["slow"])]
     skipped = len(REGISTRY) - len(tests)
 
-    shared = {}
-    passed, failed = 0, []
+    # Tests sharing a fixture's session run in order as one group; fresh-session tests are
+    # independent. Groups run in parallel.
+    groups = {}
+    for t_ in tests:
+        key = ("fresh", t_["name"]) if t_["fresh"] else ("shared", t_["fixture"])
+        groups.setdefault(key, []).append(t_)
+
+    lock = threading.Lock()
+    passed, failed = [0], []
     start = time.time()
 
-    for t in tests:
+    def logs_text(session):
+        if not session:
+            return ""
+        lines = ["    [log %s] %s" % (l.get("type"), l.get("message")) for l in session.client.logs]
+        lines += ["    [stderr] %s" % l for l in session.client.stderr_lines]
+        return "\n".join(lines)
+
+    def run_group(group):
         session = None
-        own = t["fresh"]
-        t0 = time.time()
         try:
-            if own:
-                session = lsp.Session(t["fixture"], **t["options"])
-            else:
-                session = shared.get(t["fixture"])
-                if session is None:
-                    session = shared[t["fixture"]] = lsp.Session(t["fixture"])
-            t["fn"](session)
-            passed += 1
-            print("PASS %s (%.2fs)" % (t["name"], time.time() - t0))
-            if args.verbose:
-                dump_logs(session)
-        except Exception:
-            failed.append(t["name"])
-            print("FAIL %s" % t["name"])
-            traceback.print_exc()
-            dump_logs(session)
-            if not own and session is not None and session.client.proc.poll() is not None:
-                # Server died; don't reuse it.
-                shared.pop(t["fixture"], None)
+            for t_ in group:
+                out = []
+                t0 = time.time()
+                try:
+                    if session is None or session.client.proc.poll() is not None:
+                        if session is not None:
+                            session.close()
+                        session = lsp.Session(t_["fixture"], **t_["options"])
+                    t_["fn"](session)
+                    ok = True
+                    out.append("PASS %s (%.2fs)" % (t_["name"], time.time() - t0))
+                    if args.verbose:
+                        out.append(logs_text(session))
+                except Exception:
+                    ok = False
+                    out.append("FAIL %s" % t_["name"])
+                    out.append(traceback.format_exc().rstrip())
+                    out.append(logs_text(session))
+                with lock:
+                    if ok:
+                        passed[0] += 1
+                    else:
+                        failed.append(t_["name"])
+                    print("\n".join(x for x in out if x), flush=True)
         finally:
-            if own and session is not None:
+            if session is not None:
                 session.close()
 
-    for s in shared.values():
-        s.close()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        for future in [pool.submit(run_group, g) for g in groups.values()]:
+            future.result()
+
+    passed = passed[0]
 
     print()
     print("%d passed, %d failed, %d skipped in %.2fs" % (passed, len(failed), skipped, time.time() - start))
