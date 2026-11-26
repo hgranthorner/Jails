@@ -1,0 +1,190 @@
+// "What does the identifier under the cursor refer to?"
+//
+// Shared by go to definition, hover and (later) references, rename and highlight. Each
+// resolver returns `handled` when it recognizes the syntactic situation, even if it couldn't
+// find a target (then the answer is "nothing", and no fallback is tried).
+
+Cursor_Target :: struct {
+    cursor_node: *Node;   // Node under the cursor (null if none).
+    ident: *Identifier;   // Set when cursor_node is an identifier.
+    targets: []*Node;     // Declarations (or procedures' declarations) the identifier refers to.
+}
+
+// Find the node under an LSP position and resolve it. Allocates in the current allocator.
+resolve_at_position :: (file: *Program_File, position: LSP_Position) -> Cursor_Target {
+    result: Cursor_Target;
+
+    cursor_location := lsp_location_to_node_location(position, file.path);
+    result.cursor_node = get_node_by_location(file, cursor_location);
+    if !result.cursor_node || result.cursor_node.kind != .IDENTIFIER return result;
+
+    result.ident = cast(*Identifier) result.cursor_node;
+    result.targets = resolve_identifier(result.ident);
+    return result;
+}
+
+resolve_identifier :: (ident: *Identifier) -> []*Node {
+    single :: (node: *Node) -> []*Node {
+        if !node return .[];
+        nodes := NewArray(1, *Node);
+        nodes[0] = node;
+        return nodes;
+    }
+
+    handled, target := resolve_procedure_named_argument(ident);
+    if handled return single(target);
+
+    handled, target = resolve_struct_literal_member(ident);
+    if handled return single(target);
+
+    handled, target = resolve_inferred_enum_value(ident);
+    if handled return single(target);
+
+    handled, target = resolve_dot_member(ident);
+    if handled return single(target);
+
+    handled, target = resolve_procedure_call(ident);
+    if handled return single(target);
+
+    decls := get_identifier_decls(ident);
+    nodes := NewArray(decls.count, *Node);
+    for decls nodes[it_index] = it;
+    return nodes;
+}
+
+#scope_file
+
+// `foo(name = 1)`: the left side of a named argument.
+resolve_procedure_named_argument :: (ident: *Identifier) -> handled: bool, target: *Node {
+    if !ident.parent || ident.parent.kind != .BINARY_OPERATION return false, null;
+
+    binary_op := cast(*Binary_Operation) ident.parent;
+    if binary_op.right == ident return false, null; // Only the left side.
+
+    if !binary_op.parent || binary_op.parent.kind != .PROCEDURE_CALL return false, null;
+    procedure_call := cast(*Procedure_Call) binary_op.parent;
+
+    if !procedure_call.procedure || procedure_call.procedure.kind != .IDENTIFIER return false, null;
+
+    decls := get_identifier_decls(cast(*Identifier) procedure_call.procedure);
+    if decls.count == 0 return false, null;
+
+    procedure_decl := decls[0]; // @TODO: procedure overloading.
+    if !procedure_decl.expression || procedure_decl.expression.kind != .PROCEDURE return false, null;
+
+    procedure := cast(*Procedure) procedure_decl.expression;
+    for arg: procedure.arguments {
+        unwrapped_arg := unwrap_polymorphic_constant(arg);
+        if !unwrapped_arg || unwrapped_arg.kind != .DECLARATION continue;
+
+        arg_decl := cast(*Declaration) unwrapped_arg;
+        if arg_decl.name == ident.name return true, arg_decl;
+    }
+
+    return false, null;
+}
+
+// `Foo.{name = 1}`: a member name in a typed struct literal.
+resolve_struct_literal_member :: (ident: *Identifier) -> handled: bool, target: *Node {
+    if !ident.parent || ident.parent.kind != .BINARY_OPERATION return false, null;
+
+    binary_op := cast(*Binary_Operation) ident.parent;
+    if binary_op.right == ident return false, null; // Only the left side.
+
+    if !binary_op.parent || binary_op.parent.kind != .LITERAL return false, null;
+    literal := cast(*Literal) binary_op.parent;
+
+    // @TODO: Infer the type for .{} struct literals.
+    if literal.value_type != .STRUCT || !literal.struct_literal_info.type || literal.struct_literal_info.type.kind != .IDENTIFIER {
+        return false, null;
+    }
+
+    decls := get_identifier_decls(cast(*Identifier) literal.struct_literal_info.type);
+    if decls.count == 0 || !decls[0].expression return false, null;
+
+    decl := get_member_in(decls[0].expression, ident);
+    if !decl return false, null;
+    return true, decl;
+}
+
+// `x = .VALUE`: an inferred enum value compared or assigned to something typed.
+resolve_inferred_enum_value :: (ident: *Identifier) -> handled: bool, target: *Node {
+    if !ident.parent || ident.parent.kind != .UNARY_OPERATION return false, null;
+
+    unary_op := cast(*Unary_Operation, ident.parent);
+    if unary_op.operation != .DOT return false, null;
+    if !unary_op.parent || unary_op.parent.kind != .BINARY_OPERATION return false, null;
+
+    binary_op_type := get_node_type(unary_op.parent, true);
+    if !binary_op_type return false, null;
+
+    decl := get_member_in(binary_op_type, ident);
+    if !decl return false, null;
+    return true, decl;
+}
+
+// `a.b.c`: a member access.
+resolve_dot_member :: (ident: *Identifier) -> handled: bool, target: *Node {
+    if !ident.parent return false, null;
+
+    leaf_node: *Node;
+    op: *Binary_Operation;
+
+    if ident.parent.kind == {
+        case .BINARY_OPERATION;
+            op = cast(*Binary_Operation) ident.parent;
+            leaf_node = ident;
+
+        case .ARRAY_SUBSCRIPT;
+            array_subscript := cast(*Array_Subscript) ident.parent;
+            if array_subscript.parent && array_subscript.parent.kind == .BINARY_OPERATION {
+                op = cast(*Binary_Operation) array_subscript.parent;
+                leaf_node = array_subscript;
+            }
+
+        case .PROCEDURE_CALL;
+            proc_call := cast(*Procedure_Call) ident.parent;
+            if proc_call.parent && proc_call.parent.kind == .BINARY_OPERATION {
+                op = cast(*Binary_Operation) proc_call.parent;
+                leaf_node = proc_call;
+            }
+
+        // @TODO: anything else?
+    }
+
+    if !op return false, null;
+
+    path := get_dot_path(op, leaf_node);
+    if path.count < 2 return false, null;
+
+    path = array_view(path, 0, path.count-1);
+
+    type := get_path_type(path);
+    if !type return true, null;
+
+    return true, get_member_in(type, ident);
+}
+
+// `foo(...)`: pick the best overload.
+resolve_procedure_call :: (ident: *Identifier) -> handled: bool, target: *Node {
+    if !ident.parent || ident.parent.kind != .PROCEDURE_CALL return false, null;
+
+    proc_call := cast(*Procedure_Call) ident.parent;
+    if proc_call.procedure != ident return false, null;
+
+    decls := get_identifier_decls(ident);
+    if decls.count == 0 return false, null;
+
+    procedures: [..]*Procedure;
+    for proc_decl: decls {
+        type := get_node_type(proc_decl, stop_at_procedure=true);
+        if !type || type.kind != .PROCEDURE continue;
+        array_add(*procedures, cast(*Procedure) type);
+    }
+
+    if procedures.count == 0 return false, null;
+
+    best := procedures[get_best_overload_for_procedure_call(procedures, proc_call)];
+    if !best.parent return false, null;
+    return true, best.parent;
+}

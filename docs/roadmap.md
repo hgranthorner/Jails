@@ -95,11 +95,15 @@ compiler diagnostics all convert. New code must build LSP ranges with `lsp_range
   declaration (and trailing same-line comments).
 - Return `range` covering the hovered identifier.
 
-### [ ] 1.2 Shared "symbol at position" helper
+### [x] 1.2 Shared "symbol at position" helper
 Hover, definition, references, rename and highlight all need "which declaration does the
 cursor refer to". Extract this from `goto.jai` into one function, e.g.
 `resolve_declaration_at(file, position) -> *Declaration, *Node`, and switch goto + hover to it.
 Pure refactor; tests from 0.1 must stay green.
+
+Landed (ahead of 1.1) as `server/resolve.jai`: `resolve_at_position(file, position)` returns
+the cursor node, identifier and target declarations; `resolve_identifier(ident)` for an AST
+identifier. Go to definition now always returns an array of locations.
 
 ### [ ] 1.3 Find references (`textDocument/references`)
 - Target = `resolve_declaration_at`. If the cursor is on a declaration's name, the target is

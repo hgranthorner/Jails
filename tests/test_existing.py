@@ -60,6 +60,19 @@ def definition_of_module_alias(s):
 
 
 @test("basic")
+def definition_of_named_argument(s):
+    rel, rng = single_definition(s, "named_arg")
+    assert s.text_at(rel, rng).startswith("health := 100"), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_struct_literal_member(s):
+    rel, rng = single_definition(s, "lit_member")
+    assert rel == "shapes.jai", rel
+    assert s.text_at(rel, rng).startswith("w: float"), s.text_at(rel, rng)
+
+
+@test("basic")
 def definition_in_unknown_file_returns_null(s):
     r = s.request("textDocument/definition", {
         "textDocument": {"uri": "file:///does/not/exist.jai"},

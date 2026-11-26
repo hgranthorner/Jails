@@ -651,6 +651,7 @@ main :: () {
 #load "memory_files.jai";
 
 #load "completition.jai";
+#load "resolve.jai";
 #load "goto.jai";
 #load "signature_help.jai";
 #load "hover.jai";

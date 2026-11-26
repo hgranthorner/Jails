@@ -47,6 +47,7 @@ server/
   positions.jai       byte columns <-> LSP columns (UTF-16 / UTF-8), line lookup
   program.jai         Program_File, parse_file, analyze_files, name/type resolution
                       (get_declarations, get_identifier_decls, get_node_type, get_dot_path, ...)
+  resolve.jai         what the identifier at a position refers to (shared by goto/hover/...)
   goto.jai            textDocument/definition
   completition.jai    textDocument/completion   (sic, the filename is misspelled; leave it)
   signature_help.jai  textDocument/signatureHelp

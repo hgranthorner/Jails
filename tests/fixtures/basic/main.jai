@@ -31,12 +31,13 @@ main :: () {
         case .RE/*|enum_case*/D; print("red\n");
     }
 
-    total := 0;
+    other := make_player(name = "x", hea/*|named_arg*/lth = 5);
+    total := other.health;
     for i: 0..10 {
         total += i;
     }
 
-    rect := Rect.{w = 2, h = 3};
+    rect := Rect.{w/*|lit_member*/ = 2, h = 3};
     a := area(re/*|use_rect*/ct);
 
     print("% % %\n", player.hea/*|member*/lth, total, a);
