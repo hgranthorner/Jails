@@ -491,7 +491,13 @@ LSP_General_Client_Capabilities :: struct {
 LSP_Result_Initialize :: struct {
     capabilities: struct {
         positionEncoding := "utf-16";
-        //semanticTokensProvider := true;
+        semanticTokensProvider: struct {
+            legend: struct {
+                tokenTypes := SEMANTIC_TOKEN_TYPES;
+                tokenModifiers := SEMANTIC_TOKEN_MODIFIERS;
+            };
+            full := true;
+        };
         documentSymbolProvider := true;
         workspaceSymbolProvider := true;
 

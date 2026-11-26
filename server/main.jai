@@ -487,6 +487,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_document_link(body);
 
+        case "textDocument/semanticTokens/full";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Semantic_Tokens,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/semanticTokens/full message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_semantic_tokens_full(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -752,6 +762,7 @@ main :: () {
 #load "folding.jai";
 #load "selection_range.jai";
 #load "document_link.jai";
+#load "semantic_tokens.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

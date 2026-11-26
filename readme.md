@@ -11,6 +11,7 @@ Jails is an experimental language server for the Jai programming language.
 - Folding ranges (blocks, comments, imports)
 - Selection range (expand/shrink selection)
 - Clickable `#import` / `#load` links
+- Semantic highlighting (types, procedures, parameters, members, enum values, modules)
 - Autocomplete for available symbols (types, procedures etc)
 - Signature help for procedure calls
 - Error reporting from the compiler

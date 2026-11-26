@@ -59,6 +59,7 @@ server/
   folding.jai         textDocument/foldingRange
   selection_range.jai textDocument/selectionRange
   document_link.jai   textDocument/documentLink
+  semantic_tokens.jai textDocument/semanticTokens/full
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics

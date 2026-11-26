@@ -180,7 +180,7 @@ location → chain of `parent` ranges, deduplicating identical ranges.
 Make `#import "X"` and `#load "file.jai"` strings clickable, reusing
 `get_module_import_path` and the load resolution from `goto.jai`.
 
-### [ ] 2.4 Semantic tokens (`textDocument/semanticTokens/full`)
+### [x] 2.4 Semantic tokens (`textDocument/semanticTokens/full`)
 Stub is commented out in the capabilities.
 - Legend: namespace (module alias), type, struct, enum, enumMember, parameter, variable,
   property, function, macro (`#expand`), keyword; modifiers: declaration, readonly (constants
@@ -188,6 +188,9 @@ Stub is commented out in the capabilities.
 - Walk identifiers, classify by resolved declaration's expression kind. Identifiers that don't
   resolve get no token (TextMate fallback).
 - Delta-encoded output; implement `full` only first, `range` later if it's slow.
+
+Landed in `server/semantic_tokens.jai`. ~0.1s for the 1.9k-line `program.jai` and 0.07s for
+the 3.8k-line `jai_parser/parser.jai`, so `range`/`delta` aren't needed yet.
 
 ---
 

@@ -435,6 +435,22 @@ class Session:
                 d.text = text
         return result
 
+    def semantic_tokens(self, rel):
+        """textDocument/semanticTokens/full decoded to [(line, text, type, [modifiers])]."""
+        d = self.open(rel)
+        legend = self.capabilities["semanticTokensProvider"]["legend"]
+        data = self.request("textDocument/semanticTokens/full", {"textDocument": {"uri": d.uri}})["data"]
+        out = []
+        line = start = 0
+        for i in range(0, len(data), 5):
+            dl, ds, length, typ, mods = data[i:i + 5]
+            line += dl
+            start = start + ds if dl == 0 else ds
+            text = d.text_at({"start": {"line": line, "character": start}, "end": {"line": line, "character": start + length}})
+            names = [m for b, m in enumerate(legend["tokenModifiers"]) if mods & (1 << b)]
+            out.append((line, text, legend["tokenTypes"][typ], names))
+        return out
+
     def request(self, method, params=None, **kw):
         return self.client.request(method, params, **kw)
 
