@@ -20,6 +20,7 @@ Server :: struct {
     initialized := false;       // initialize request handled
     shutdown_requested := false; // shutdown request received; only exit is accepted now
     exit_code: s32 = 0;
+    position_encoding: Position_Encoding = .UTF16; // Negotiated in initialize.
 
     // This is from the config file
     local_modules: [..]string;
@@ -355,6 +356,15 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             create_diagnostics_metaprogram();
 
+            // Prefer UTF-8 positions (no conversion needed) when the client supports them.
+            general := body.params.capabilities.general;
+            if general && general.positionEncodings {
+                for general.positionEncodings.* {
+                    if it == "utf-8" server.position_encoding = .UTF8;
+                }
+            }
+            log("Position encoding: %", position_encoding_name(server.position_encoding));
+
             // The order of precedence for establishing our project_root is:
             // - workspaceFolder (initially we only use the first path specified)
             // - rootUri
@@ -421,6 +431,7 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
             analyze_files();
 
             to_send: LSP_Result_Initialize;
+            to_send.capabilities.positionEncoding = position_encoding_name(server.position_encoding);
             lsp_respond(body.id, to_send);
             server.initialized = true;
 
@@ -635,6 +646,7 @@ main :: () {
 #load "rpc.jai";
 #load "lsp_interface.jai";
 #load "program.jai";
+#load "positions.jai";
 #load "diagnostics.jai";
 #load "memory_files.jai";
 

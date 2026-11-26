@@ -2,5 +2,5 @@
 
 main :: () {
     x := 1;
-    print("%\n", /*|err_start*/undeclared_thing/*|err_end*/);
+    s := "日本😀"; print("% %\n", s, /*|err_start*/undeclared_thing/*|err_end*/);
 }

@@ -28,11 +28,13 @@ import lsp  # noqa: E402
 REGISTRY = []
 
 
-def test(fixture, slow=False, fresh=False):
+def test(fixture, slow=False, fresh=False, **session_options):
+    """Register a test. Passing session_options (e.g. position_encodings=[...]) implies fresh."""
     def deco(fn):
         REGISTRY.append({
             "name": "%s.%s" % (fn.__module__, fn.__name__),
-            "fn": fn, "fixture": fixture, "slow": slow, "fresh": fresh,
+            "fn": fn, "fixture": fixture, "slow": slow,
+            "fresh": fresh or bool(session_options), "options": session_options,
         })
         return fn
     return deco
@@ -100,7 +102,7 @@ def main():
         t0 = time.time()
         try:
             if own:
-                session = lsp.Session(t["fixture"])
+                session = lsp.Session(t["fixture"], **t["options"])
             else:
                 session = shared.get(t["fixture"])
                 if session is None:

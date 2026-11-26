@@ -44,19 +44,24 @@ def uri_to_path(uri):
 
 
 class Doc:
-    """A fixture file after marker stripping."""
+    """A fixture file after marker stripping.
+
+    Markers are stored as (line, code point index); pos()/text_at() convert to and from the
+    session's position encoding ("utf-16" by default, or "utf-8")."""
 
     def __init__(self, path, rel, text, markers):
         self.path = path
         self.rel = rel
         self.text = text
-        self.markers = markers  # name -> {"line", "character"}
+        self.markers = markers  # name -> (line, code point column)
         self.uri = path_to_uri(path)
+        self.encoding = "utf-16"
 
     def pos(self, name=""):
         if name not in self.markers:
             raise KeyError("No marker /*|%s*/ in %s (have: %s)" % (name, self.rel, sorted(self.markers)))
-        return dict(self.markers[name])
+        line, col = self.markers[name]
+        return {"line": line, "character": encode_column(self.line(line), col, self.encoding)}
 
     def text_at(self, rng):
         """Return the text covered by an LSP range."""
@@ -65,8 +70,8 @@ class Doc:
         out = []
         for ln in range(start["line"], end["line"] + 1):
             line = lines[ln]
-            s = _utf16_to_index(line, start["character"]) if ln == start["line"] else 0
-            e = _utf16_to_index(line, end["character"]) if ln == end["line"] else len(line)
+            s = decode_column(line, start["character"], self.encoding) if ln == start["line"] else 0
+            e = decode_column(line, end["character"], self.encoding) if ln == end["line"] else len(line)
             out.append(line[s:e])
         return "\n".join(out)
 
@@ -74,34 +79,47 @@ class Doc:
         return self.text.split("\n")[n]
 
 
-def _utf16_to_index(line, units):
+def unit_len(ch, encoding):
+    if encoding == "utf-8":
+        return len(ch.encode("utf-8"))
+    return utf16_len(ch)
+
+
+def encode_column(line, index, encoding="utf-16"):
+    """Code point index -> LSP column."""
+    return sum(unit_len(ch, encoding) for ch in line[:index])
+
+
+def decode_column(line, units, encoding="utf-16"):
+    """LSP column -> code point index."""
     count = 0
     for i, ch in enumerate(line):
         if count >= units:
             return i
-        count += utf16_len(ch)
+        count += unit_len(ch, encoding)
     return len(line)
 
 
+def _utf16_to_index(line, units):
+    return decode_column(line, units, "utf-16")
+
+
 def strip_markers(text):
+    """Remove /*|name*/ markers. Returns (text, {name: (line, code point column)})."""
     markers = {}
     out = []
-    line = 0
-    col = 0  # utf-16 column on the current output line
+    for m in MARKER_RE.finditer(text):
+        pass
     last = 0
     for m in MARKER_RE.finditer(text):
-        chunk = text[last:m.start()]
-        out.append(chunk)
-        nl = chunk.count("\n")
-        if nl:
-            line += nl
-            col = utf16_len(chunk[chunk.rfind("\n") + 1:])
-        else:
-            col += utf16_len(chunk)
+        out.append(text[last:m.start()])
+        so_far = "".join(out)
+        line = so_far.count("\n")
+        col = len(so_far) - (so_far.rfind("\n") + 1)
         name = m.group(1)
         if name in markers:
             raise ValueError("Duplicate marker /*|%s*/" % name)
-        markers[name] = {"line": line, "character": col}
+        markers[name] = (line, col)
         last = m.end()
     out.append(text[last:])
     return "".join(out), markers
@@ -307,16 +325,20 @@ class Client:
 class Session:
     """A running server initialized on a fixture project."""
 
-    def __init__(self, fixture_name, **client_kwargs):
+    def __init__(self, fixture_name, position_encodings=None, **client_kwargs):
         self.fixture = Fixture(fixture_name)
         self.client = Client(self.fixture.root, **client_kwargs)
         self.opened = set()
+        general = {}
+        if position_encodings is not None:
+            general["positionEncodings"] = position_encodings
         self.init_result = self.client.request("initialize", {
             "processId": os.getpid(),
             "rootUri": path_to_uri(self.fixture.root),
             "rootPath": self.fixture.root,
             "workspaceFolders": [{"uri": path_to_uri(self.fixture.root), "name": fixture_name}],
             "capabilities": {
+                "general": general,
                 "textDocument": {
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
                     "completion": {"completionItem": {"snippetSupport": True}},
@@ -325,6 +347,9 @@ class Session:
             },
         }, timeout=30.0)
         self.client.notify("initialized", {})
+        self.encoding = self.init_result["capabilities"].get("positionEncoding", "utf-16")
+        for d in self.fixture.docs.values():
+            d.encoding = self.encoding
 
     @property
     def capabilities(self):
@@ -354,8 +379,8 @@ class Session:
         so tests that edit should use @test(..., fresh=True)."""
         d = self.open(rel)
         lines = d.text.split("\n")
-        s_idx = sum(len(l) + 1 for l in lines[:start["line"]]) + _utf16_to_index(lines[start["line"]], start["character"])
-        e_idx = sum(len(l) + 1 for l in lines[:end["line"]]) + _utf16_to_index(lines[end["line"]], end["character"])
+        s_idx = sum(len(l) + 1 for l in lines[:start["line"]]) + decode_column(lines[start["line"]], start["character"], self.encoding)
+        e_idx = sum(len(l) + 1 for l in lines[:end["line"]]) + decode_column(lines[end["line"]], end["character"], self.encoding)
         d.text = d.text[:s_idx] + text + d.text[e_idx:]
         d.version = getattr(d, "version", 1) + 1
         self.client.notify("textDocument/didChange", {

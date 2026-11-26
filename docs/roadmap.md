@@ -66,13 +66,19 @@ request, it responds `null` and logs an error. Also rejects requests before `ini
 (`ServerNotInitialized`), answers malformed JSON with `ParseError`, and fixes error codes being
 serialized as enum names (jaison writes enums by name, so codes are stored as `s32`).
 
-### [ ] 0.3 Position encoding audit
+### [x] 0.3 Position encoding audit
 LSP defaults to UTF-16 code-unit columns; `Node.Location` columns come from the lexer (bytes).
 - Confirm what `lsp_location_to_node_location` / `node_location_to_lsp_location` and
   `apply_change` in `memory_files.jai` assume.
 - Negotiate `positionEncoding: "utf-8"` in `initialize` when the client offers it
   (`general.positionEncodings`); otherwise convert. Add a fixture with non-ASCII text.
 - This prevents every later range-returning feature from being subtly wrong.
+
+Landed as `server/positions.jai`. The lexer and compiler both count bytes; the server now
+negotiates `utf-8` when offered and otherwise converts with each file's text (kept on
+`Program_File.content` / `line_starts`). Edits (`memory_files.jai`), definition ranges and
+compiler diagnostics all convert. New code must build LSP ranges with `lsp_range_from_node` /
+`node_location_to_lsp_location` and read cursors with `lsp_location_to_node_location`.
 
 ---
 

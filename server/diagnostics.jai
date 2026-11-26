@@ -212,8 +212,18 @@ run_diagnostics_now :: () {
         highlight_found = true;
     }
 
+    // The compiler reports byte columns; convert to the negotiated encoding using the file on
+    // disk (diagnostics run on save, so disk matches the editor). Don't touch server.files here,
+    // this runs on the diagnostics thread.
+    start_byte := cast(int) diagnostic.range.start.character;
+    end_byte := start_byte + highlighted_chars;
+    file_content, read_ok := read_entire_file(file, log_errors=false);
+    defer free(file_content);
+    line_text := ifx read_ok then get_line_text(file_content, diagnostic.range.start.line) else "";
+
     diagnostic.range.end.line = diagnostic.range.start.line;
-    diagnostic.range.end.character = diagnostic.range.start.character+highlighted_chars;
+    diagnostic.range.start.character = xx byte_column_to_lsp_column(line_text, start_byte);
+    diagnostic.range.end.character = xx byte_column_to_lsp_column(line_text, end_byte);
 
     diagnostics_to_publish: [1]LSP_Diagnostic;
     diagnostics_to_publish[0] = diagnostic;

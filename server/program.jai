@@ -18,6 +18,8 @@ Program_File :: struct {
     global_block: Block;
     declarations: Table(string, *Declaration);
     comments: [..]Comment_Token;
+    content: string;          // Source text the AST was parsed from (lives in ast_pool).
+    line_starts: [..]int;     // Byte offset of each line in `content` (lives in ast_pool).
     // resolved_identifiers: Table(*Identifier, []*Declaration);
     linked_files: []Linked_File; // @TODO: this is probably stupid name for this!
 
@@ -73,6 +75,10 @@ reset_file :: (using file: *Program_File) {
     array_reset(*loads);
     array_reset(*imports);
     array_reset(*comments);
+    // Both live in ast_pool, which is released below; just forget them.
+    content = "";
+    empty_line_starts: [..]int;
+    line_starts = empty_line_starts;
     global_block.members.data = null;
     global_block.members.count = 0;
     release(*file.ast_pool);
@@ -190,6 +196,8 @@ parse_file :: (input_path: string, force := false) {
 
         file.global_block.members = parser.user_data.global_members;
         file.comments = parser.lexer.comments;
+        file.content = copy_string(content);
+        file.line_starts = compute_line_starts(file.content);
     }
 
     if content_from_file free(content);
@@ -1007,26 +1015,6 @@ is_after :: (a: Node.Location, b: Node.Location) -> bool {
     if b.l0 > a.l1 return true;
     if b.c0 > a.c1 return true;
     return false;
-}
-
-lsp_location_to_node_location :: (location: LSP_Position, file := "") -> Node.Location {
-    node_location: Node.Location;
-    node_location.file = file;
-    node_location.l0 = location.line;
-    node_location.c0 = location.character;
-    node_location.l1 = location.line;
-    node_location.c1 = location.character;
-    return node_location;
-}
-
-node_location_to_lsp_location :: (location: Node.Location) -> LSP_Location {
-    lsp_location: LSP_Location;
-    lsp_location.uri = path_to_lsp_path(location.file);
-    lsp_location.range.start.line = xx location.l0;
-    lsp_location.range.start.character = xx location.c0;
-    lsp_location.range.end.line = xx location.l1;
-    lsp_location.range.end.character = xx location.c1;
-    return lsp_location;
 }
 
 get_identifier_decls :: (ident: *Identifier) -> []*Declaration {

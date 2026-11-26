@@ -80,27 +80,13 @@ position_to_offset :: (content: []u8, position: LSP_Position) -> int {
         return content.count; // The document has fewer lines than requested.
     }
 
-    units: int;
-    while offset < content.count && units < position.character {
-        byte := content[offset];
-        if byte == #char "\n" break;
+    line_end := offset;
+    while line_end < content.count && content[line_end] != #char "\n" line_end += 1;
 
-        sequence_length := 1;
-        if byte >= 0xF0 {
-            sequence_length = 4;
-        } else if byte >= 0xE0 {
-            sequence_length = 3;
-        } else if byte >= 0xC0 {
-            sequence_length = 2;
-        }
+    line_text := cast(string) array_view(content, offset, line_end - offset);
+    column := lsp_column_to_byte_column(line_text, xx position.character);
 
-        units += ifx sequence_length == 4 then 2 else 1;
-        offset += sequence_length;
-    }
-
-    if offset > content.count {
-        offset = content.count;
-    }
+    offset += min(column, line_end - offset);
 
     return offset;
 }

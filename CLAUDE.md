@@ -44,6 +44,7 @@ server/
   lsp_interface.jai   LSP message structs, LSP_Result_Initialize (capabilities), lsp_send/
                       lsp_respond/lsp_respond_with_error, lsp_log
   rpc.jai             stdin reading / Content-Length framing
+  positions.jai       byte columns <-> LSP columns (UTF-16 / UTF-8), line lookup
   program.jai         Program_File, parse_file, analyze_files, name/type resolution
                       (get_declarations, get_identifier_decls, get_node_type, get_dot_path, ...)
   goto.jai            textDocument/definition
@@ -78,8 +79,11 @@ todo.md               older language-support todo list
   `analyze_files()`. Dependents of a changed file are queued for re-analysis automatically.
 - **Diagnostics** run on a separate thread (`diagnostics.jai`). Anything shared with it needs
   the existing locks. `lsp_send` is already guarded by `stdout_lock`.
-- **Locations**: `Node.Location` is `{l0, c0, l1, c1, file}`, zero-based. Convert with
-  `lsp_location_to_node_location` / `node_location_to_lsp_location`. Find nodes with
+- **Locations**: `Node.Location` is `{l0, c0, l1, c1, file}`, zero-based, columns in **bytes**.
+  LSP columns are UTF-16 units unless `utf-8` was negotiated. Never copy columns across that
+  boundary by hand. Use `server/positions.jai`: `lsp_location_to_node_location`,
+  `node_location_to_lsp_location`, `lsp_range_from_node`. Off the main thread (diagnostics),
+  use `byte_column_to_lsp_column` with the line text instead of `server.files`. Find nodes with
   `get_node_by_location(file, loc, kind_filter)`.
 - **Printing AST**: `ast_print(*builder, node)` from `jai_parser/ast_print.jai`.
 

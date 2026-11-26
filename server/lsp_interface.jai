@@ -487,11 +487,23 @@ LSP_Request_Message_Initialize :: struct {
         rootPath: *string;
         rootUri: *string;
         workspaceFolders: *[]Workspace_Folder;
+
+        capabilities: LSP_Client_Capabilities;
     }
+}
+
+// Only the parts of ClientCapabilities we act on.
+LSP_Client_Capabilities :: struct {
+    general: *LSP_General_Client_Capabilities;
+}
+
+LSP_General_Client_Capabilities :: struct {
+    positionEncodings: *[]string;
 }
 
 LSP_Result_Initialize :: struct {
     capabilities: struct {
+        positionEncoding := "utf-16";
         //semanticTokensProvider := true;
         documentSymbolProvider := true;
         workspaceSymbolProvider := true;

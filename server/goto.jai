@@ -3,10 +3,9 @@ handle_goto_load :: (request: LSP_Request_Message_Definition, file: *Program_Fil
     load_absolute_path := join(file_path_without_filename, _load.file, separator="/");
 
     lsp_location: LSP_Location_Link;
-    lsp_location.originSelectionRange = .{
-        start=.{line=xx _load.location.l0, character=xx(_load.location.c1 - _load.file.count-1)},
-        end=.{line=xx _load.location.l0, character=xx(_load.location.c1-1)}
-    };
+    lsp_location.originSelectionRange = lsp_range_from_node(file.path,
+        _load.location.l0, _load.location.c1 - _load.file.count - 1,
+        _load.location.l0, _load.location.c1 - 1);
     lsp_location.targetUri = path_to_lsp_path(load_absolute_path);
 
     lsp_respond(request.id, lsp_location);
@@ -19,10 +18,9 @@ handle_goto_import :: (request: LSP_Request_Message_Definition, file: *Program_F
     module_absolute_path := get_module_import_path(_import, file_path_without_filename);
 
     lsp_location: LSP_Location_Link;
-    lsp_location.originSelectionRange = .{
-        start=.{line=xx _import.location.l0, character=xx(_import.location.c1 - _import.module.count-1)},
-        end=.{line=xx _import.location.l0, character=xx(_import.location.c1-1)}
-    };
+    lsp_location.originSelectionRange = lsp_range_from_node(file.path,
+        _import.location.l0, _import.location.c1 - _import.module.count - 1,
+        _import.location.l0, _import.location.c1 - 1);
     lsp_location.targetUri = path_to_lsp_path(module_absolute_path);
 
     lsp_respond(request.id, lsp_location);
