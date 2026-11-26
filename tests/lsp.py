@@ -167,13 +167,15 @@ class Fixture:
 class Client:
     """JSON-RPC over stdio to a jails process."""
 
-    def __init__(self, cwd, jai_path=None, extra_args=()):
+    def __init__(self, cwd, jai_path=None, extra_args=(), auto_respond=False):
         jai_path = jai_path or os.environ.get("JAI_PATH") or DEFAULT_JAI_PATH
         args = [SERVER_BIN, "-jai_path", jai_path, *extra_args]
         self.proc = subprocess.Popen(
             args, cwd=cwd,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        self.auto_respond = auto_respond  # Answer server->client requests with a null result.
+        self.write_lock = threading.Lock()
         self.next_id = 1
         self.responses = {}
         self.notifications = []
@@ -231,6 +233,8 @@ class Client:
                 self.responses[msg["id"]] = msg
             elif "method" in msg and "id" in msg:
                 self.server_requests.append(msg)
+                if self.auto_respond:
+                    self._send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
             elif msg.get("method") == "window/logMessage":
                 self.logs.append(msg["params"])
             else:
@@ -242,8 +246,9 @@ class Client:
 
     def send_body(self, body):
         """Send a raw (possibly malformed) message body with framing."""
-        self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        self.proc.stdin.flush()
+        with self.write_lock:
+            self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+            self.proc.stdin.flush()
 
     def wait_for_response(self, rid, timeout=DEFAULT_TIMEOUT):
         deadline = time.time() + timeout
@@ -325,7 +330,7 @@ class Client:
 class Session:
     """A running server initialized on a fixture project."""
 
-    def __init__(self, fixture_name, position_encodings=None, workspace_capabilities=None, **client_kwargs):
+    def __init__(self, fixture_name, position_encodings=None, workspace_capabilities=None, window_capabilities=None, **client_kwargs):
         self.fixture = Fixture(fixture_name)
         self.client = Client(self.fixture.root, **client_kwargs)
         self.opened = set()
@@ -340,6 +345,7 @@ class Session:
             "capabilities": {
                 "general": general,
                 "workspace": workspace_capabilities or {},
+                "window": window_capabilities or {},
                 "textDocument": {
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
                     "completion": {"completionItem": {"snippetSupport": True}},

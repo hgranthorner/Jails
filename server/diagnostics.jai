@@ -11,6 +11,88 @@ Diagnostics :: struct {
     quit: bool;
 
     published_uris: [..]string; // Files we last published non-empty diagnostics for (heap).
+
+    progress_counter: int;
+    acknowledged_token: string; // Heap. Last window/workDoneProgress/create the client answered.
+}
+
+// Called on the main thread when the client answers one of our requests.
+progress_token_acknowledged :: (id: string) {
+    if !begins_with(id, PROGRESS_TOKEN_PREFIX) return;
+    lock(*diagnostics.lock);
+    defer unlock(*diagnostics.lock);
+    free(diagnostics.acknowledged_token,, context.default_allocator);
+    diagnostics.acknowledged_token = copy_string(id,, context.default_allocator);
+}
+
+PROGRESS_TOKEN_PREFIX :: "jails-diagnostics-";
+PROGRESS_ACK_TIMEOUT_MS :: 2000;
+
+// Creates a progress token and reports `begin`. Returns "" if the client doesn't support
+// progress or didn't acknowledge the token in time. Diagnostics thread only.
+begin_progress :: (title: string, message: string) -> string {
+    if !server.supports_work_done_progress return "";
+
+    diagnostics.progress_counter += 1;
+    token := tprint("%0%", PROGRESS_TOKEN_PREFIX, diagnostics.progress_counter);
+
+    Create_Request :: struct {
+        using base: LSP_Message;
+        id: string;
+        method := "window/workDoneProgress/create";
+        params: struct { token: string; };
+    }
+    create: Create_Request;
+    create.id = token; // Same as the token, so the response tells us which token is ready.
+    create.params.token = token;
+    lsp_send(create);
+
+    waited := 0;
+    while true {
+        lock(*diagnostics.lock);
+        acknowledged := diagnostics.acknowledged_token == token;
+        unlock(*diagnostics.lock);
+        if acknowledged break;
+
+        if waited >= PROGRESS_ACK_TIMEOUT_MS return "";
+        sleep_milliseconds(10);
+        waited += 10;
+    }
+
+    Begin :: struct {
+        using base: LSP_Message;
+        method := "$/progress";
+        params: struct {
+            token: string;
+            value: struct {
+                kind := "begin";
+                title: string;
+                message: string;
+            };
+        };
+    }
+    begin: Begin;
+    begin.params.token = token;
+    begin.params.value.title = title;
+    begin.params.value.message = message;
+    lsp_send(begin);
+    return token;
+}
+
+end_progress :: (token: string) {
+    if !token return;
+
+    End :: struct {
+        using base: LSP_Message;
+        method := "$/progress";
+        params: struct {
+            token: string;
+            value: struct { kind := "end"; };
+        };
+    }
+    end: End;
+    end.params.token = token;
+    lsp_send(end);
 }
 
 diagnostics: Diagnostics;
@@ -147,6 +229,9 @@ run_diagnostics_now :: () {
     }
 
     array_add(*command, "---", "import_dir", server.diagnostics_metaprogram_path);
+
+    progress_token := begin_progress("Jails", tprint("Checking %", config.build_root));
+    defer end_progress(progress_token);
 
     result, output, error, timeout_reached := run_command(..command, working_directory=config.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
     if timeout_reached {

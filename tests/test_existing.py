@@ -233,3 +233,22 @@ def diagnostics_are_cleared_after_fix(s):
     s.client.notify("textDocument/didChange", {"textDocument": {"uri": d.uri, "version": 2}, "contentChanges": [{"text": fixed}]})
     s.client.notify("textDocument/didSave", {"textDocument": {"uri": d.uri}})
     assert wait_diagnostics(s, predicate=lambda diags: diags == []) == []
+
+
+@test("broken", slow=True, window_capabilities={"workDoneProgress": True}, auto_respond=True)
+def diagnostics_report_progress(s):
+    wait_diagnostics(s, predicate=lambda diags: len(diags) == 1)
+    creates = [r for r in s.client.server_requests if r["method"] == "window/workDoneProgress/create"]
+    assert len(creates) == 1, creates
+    token = creates[0]["params"]["token"]
+    progress = [n["params"]["value"] for n in s.client.notifications
+                if n.get("method") == "$/progress" and n["params"]["token"] == token]
+    kinds = [v["kind"] for v in progress]
+    assert kinds == ["begin", "end"], progress
+    assert progress[0]["title"] == "Jails" and "main.jai" in progress[0]["message"], progress[0]
+
+
+@test("broken", slow=True, window_capabilities={"workDoneProgress": True})
+def diagnostics_run_even_if_progress_is_never_acknowledged(s):
+    wait_diagnostics(s, predicate=lambda diags: len(diags) == 1)
+    assert not any(n.get("method") == "$/progress" for n in s.client.notifications)

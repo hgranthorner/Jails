@@ -223,10 +223,15 @@ uses too. Config fields are guarded by `server.config_lock`, and the diagnostics
 from a snapshot. Responses to our own requests (no `method`) are ignored in `handle_request`.
 Newly created files that nothing loads yet are left alone until a loader changes.
 
-### [ ] 3.3 Progress reporting
+### [x] 3.3 Progress reporting
 Use `window/workDoneProgress/create` + `$/progress` around the initial parse/analyze in
 `initialize` (or right after) and around each diagnostics build, if the client supports
 `window.workDoneProgress`.
+
+Landed for diagnostics builds only (`begin_progress`/`end_progress` in `diagnostics.jai`). The
+diagnostics thread creates a fresh token per build and waits up to 2s for the client to
+acknowledge it before reporting. The initial parse happens inside `initialize`, before the
+server is allowed to send requests, so it has no progress.
 
 ### [-] 3.4 Diagnostics while typing (deferred)
 Syntax errors on `didChange` need the parser in `modules/jai_parser` to collect errors instead

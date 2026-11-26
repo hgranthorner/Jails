@@ -22,6 +22,7 @@ Server :: struct {
     exit_code: s32 = 0;
     position_encoding: Position_Encoding = .UTF16; // Negotiated in initialize.
     can_register_file_watchers := false;           // Client supports dynamic didChangeWatchedFiles.
+    supports_work_done_progress := false;          // Client supports window/workDoneProgress.
 
     // This is from the config file
     local_modules: [..]string;
@@ -360,7 +361,10 @@ get_root_from_initialization :: (body: LSP_Request_Message_Initialize) -> (bool,
 
 handle_request :: (request: LSP_Request_Message, raw_request: string) {
     // Responses to our own requests (e.g. client/registerCapability) have an id but no method.
-    if request.method.count == 0 return;
+    if request.method.count == 0 {
+        if request.id.type == .STRING progress_token_acknowledged(request.id.str);
+        return;
+    }
 
     // Lifecycle: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#lifeCycleMessages
     if request.method == "exit" {
@@ -435,6 +439,9 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
                 }
             }
             log("Position encoding: %", position_encoding_name(server.position_encoding));
+
+            window_capabilities := body.params.capabilities.window;
+            if window_capabilities server.supports_work_done_progress = window_capabilities.workDoneProgress;
 
             workspace_capabilities := body.params.capabilities.workspace;
             if workspace_capabilities && workspace_capabilities.didChangeWatchedFiles {

@@ -483,6 +483,11 @@ LSP_Request_Message_Initialize :: struct {
 LSP_Client_Capabilities :: struct {
     general: *LSP_General_Client_Capabilities;
     workspace: *LSP_Workspace_Client_Capabilities;
+    window: *LSP_Window_Client_Capabilities;
+}
+
+LSP_Window_Client_Capabilities :: struct {
+    workDoneProgress: bool;
 }
 
 LSP_Workspace_Client_Capabilities :: struct {
