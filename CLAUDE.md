@@ -113,6 +113,12 @@ todo.md               older language-support todo list
   `node_location_to_lsp_location`, `lsp_range_from_node`. Off the main thread (diagnostics),
   use `byte_column_to_lsp_column` with the line text instead of `server.files`. Find nodes with
   `get_node_by_location(file, loc, kind_filter)`.
+- **Global containers must pin their allocator.** A `Table`/`[..]` takes its allocator from
+  `context` on first use, and many handlers run under `push_allocator(temp)`, which is reset
+  after every message. Set `.allocator = context.default_allocator` (or push it) for anything
+  that outlives the request (see `global_decls_cache`, `reload_project`).
+- **Caches holding AST pointers** must be cleared when files are re-parsed:
+  `clear_global_decls_cache` runs in `parse_file` and `analyze_files`.
 - **Comparing declarations**: use `same_declaration(a, b)`, not `==`. Some lookups synthesize
   a new `Declaration` each time (enum members without values).
 - **jaison and `\u` escapes**: surrogate pairs decode to invalid UTF-8 (CESU-8). Text from

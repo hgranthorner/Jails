@@ -319,6 +319,9 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
   be taken on this platform aren't parsed or linked. Jails' startup RSS went 295MB -> 237MB, and
   `Windows` declarations no longer show up on macOS. Imports are now parsed after their file
   (`pending_parses`), once enclosing `#if`s are complete.
+- [x] Named global lookups are cached until the next parse/analysis (`global_decls_cache`).
+  Semantic tokens after an edit: 145 -> 85ms on `program.jai`; repeat requests ~30ms.
+- [x] A jails.json reload no longer allocates the config in request temp storage.
 - [ ] Lexer memory (upstream, see `docs/upstream_issues.md`): ~55-75 bytes retained per source
   byte. This is the bulk of the remaining memory.
 

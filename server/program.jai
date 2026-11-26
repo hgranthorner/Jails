@@ -144,6 +144,7 @@ pool_alloc :: (pool: *Pool) -> Allocator {
 parse_file :: (input_path: string, force := false) {
     // Reset back to default allocator, we dont want to use pool from "parent" file...
     push_allocator(context.default_allocator);
+    clear_global_decls_cache(); // It points into ASTs we may be about to release.
 
     path := normalize_path(input_path,, temp); // file.path keeps its own copy.
 
@@ -242,8 +243,21 @@ resolve_file_graph :: () {
     }
 }
 
+// name lookup cache for get_declarations (see there). Holds AST pointers, so it's cleared
+// whenever files are re-parsed or re-analyzed.
+global_decls_cache: Table(string, []*Declaration);
+
+clear_global_decls_cache :: () {
+    for value, key: global_decls_cache {
+        array_free(value,, context.default_allocator);
+        free(key,, context.default_allocator);
+    }
+    table_reset(*global_decls_cache);
+}
+
 analyze_files :: () {
     context_struct_dirty = true;
+    clear_global_decls_cache();
     for file: server.files_to_be_analyzed {
         release(*file.analysis_pool);
     }
@@ -849,7 +863,30 @@ get_declarations :: (file: *Program_File, from_node: *Node = null, from_loc: *No
         get_declarations_from_parent(*decls, from_node, from_loc, name, false);
     }
 
-    // Globals in all linked files (loaded or imported)
+    // Globals in all linked files (loaded or imported). Looking a name up walks every linked
+    // file (hundreds with big imports), so named lookups are cached until the next analysis.
+    if file && name.count > 0 {
+        key := tprint("%:%:%", cast(u64) file, only_loaded, name);
+        found, cached := table_find(*global_decls_cache, key);
+        if !found {
+            globals: [..]*Declaration;
+            globals.allocator = context.default_allocator;
+            for linked_file: file.linked_files {
+                if only_loaded && linked_file.from_import continue;
+                for decl: table_find_multiple(*linked_file.file.declarations, name,, temp) {
+                    if is_global(decl, file, linked_file.file, linked_file.from_import) array_add(*globals, decl);
+                }
+            }
+            cached = globals;
+            // Pin the table to the heap: its first allocation would otherwise come from the
+            // request's temp storage, which is wiped after every message.
+            if !global_decls_cache.allocator.proc global_decls_cache.allocator = context.default_allocator;
+            table_add(*global_decls_cache, copy_string(key,, context.default_allocator), cached);
+        }
+        array_add(*decls, ..cached);
+        return decls;
+    }
+
     if file {
         for linked_file: file.linked_files {
             // log("Linked file: %", linked_file.file.path);
