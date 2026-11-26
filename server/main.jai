@@ -582,6 +582,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_outgoing_calls(body);
 
+        case "textDocument/codeAction";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Code_Action,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/codeAction message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_code_action(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -862,6 +872,7 @@ main :: () {
 #load "watched_files.jai";
 #load "inlay_hints.jai";
 #load "call_hierarchy.jai";
+#load "code_action.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

@@ -64,6 +64,7 @@ server/
   watched_files.jai   didChangeWatchedFiles, config reload, client/registerCapability
   inlay_hints.jai     textDocument/inlayHint (inferred types)
   call_hierarchy.jai  prepareCallHierarchy, incoming/outgoing calls
+  code_action.jai     quick fix: add missing #import (lazy module export index)
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics

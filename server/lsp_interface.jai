@@ -522,6 +522,10 @@ LSP_Result_Initialize :: struct {
         inlayHintProvider := true;
         callHierarchyProvider := true;
 
+        codeActionProvider: struct {
+            codeActionKinds := string.["quickfix"];
+        };
+
         documentLinkProvider: struct {
             resolveProvider := false;
         };

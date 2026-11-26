@@ -269,10 +269,15 @@ every candidate signature. References count an ambiguous call as a use of each c
 - Revive the commented-out named-argument completion in `completition.jai` (`name=$0` snippet).
 - Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`.
 
-### [ ] 4.4 Code actions (`textDocument/codeAction`)
+### [x] 4.4 Code actions (`textDocument/codeAction`)
 Start with one quick fix: for a compiler "undeclared identifier" diagnostic, search known
 modules (`server.files` from the jai install + local modules) for a matching top-level
 declaration and offer `#import "Module";` inserted after the last existing import.
+
+Landed in `server/code_action.jai`. Unimported modules aren't parsed, so a name→module index is
+built lazily (~0.5s, once) by scanning module files for column-0 `name ::` lines outside
+`#scope_file`/`#scope_module`. It's rebuilt after a config reload. Up to 5 suggestions per
+diagnostic. The slow test applies the fix and compiles.
 
 ### [x] 4.5 Call hierarchy
 `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls` (references whose parent is

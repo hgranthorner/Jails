@@ -46,6 +46,7 @@ register_file_watchers :: () {
 reload_project :: () {
     log("Reloading project configuration.");
     load_project();
+    invalidate_module_index();
     run_diagnostics();
 }
 
