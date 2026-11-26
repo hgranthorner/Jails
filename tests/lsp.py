@@ -325,7 +325,7 @@ class Client:
 class Session:
     """A running server initialized on a fixture project."""
 
-    def __init__(self, fixture_name, position_encodings=None, **client_kwargs):
+    def __init__(self, fixture_name, position_encodings=None, workspace_capabilities=None, **client_kwargs):
         self.fixture = Fixture(fixture_name)
         self.client = Client(self.fixture.root, **client_kwargs)
         self.opened = set()
@@ -339,6 +339,7 @@ class Session:
             "workspaceFolders": [{"uri": path_to_uri(self.fixture.root), "name": fixture_name}],
             "capabilities": {
                 "general": general,
+                "workspace": workspace_capabilities or {},
                 "textDocument": {
                     "hover": {"contentFormat": ["markdown", "plaintext"]},
                     "completion": {"completionItem": {"snippetSupport": True}},

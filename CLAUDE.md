@@ -60,6 +60,7 @@ server/
   selection_range.jai textDocument/selectionRange
   document_link.jai   textDocument/documentLink
   semantic_tokens.jai textDocument/semanticTokens/full
+  watched_files.jai   didChangeWatchedFiles, config reload, client/registerCapability
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
@@ -86,7 +87,11 @@ todo.md               older language-support todo list
 - **Re-parse**: `didChange` updates the memory file, then `parse_file(path, true)` +
   `analyze_files()`. Dependents of a changed file are queued for re-analysis automatically.
 - **Diagnostics** run on a separate thread (`diagnostics.jai`). Anything shared with it needs
-  the existing locks. `lsp_send` is already guarded by `stdout_lock`.
+  the existing locks. `lsp_send` is already guarded by `stdout_lock`. Config fields
+  (`roots`, `build_root`, `local_modules`, ...) are written under `server.config_lock`, and the
+  thread snapshots them at the start of each run.
+- **Project setup** lives in `load_project()` (config + roots + analyze), used by initialize and
+  by config reloads.
 - **Locations**: `Node.Location` is `{l0, c0, l1, c1, file}`, zero-based, columns in **bytes**.
   LSP columns are UTF-16 units unless `utf-8` was negotiated. Never copy columns across that
   boundary by hand. Use `server/positions.jai`: `lsp_location_to_node_location`,

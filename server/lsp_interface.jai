@@ -482,6 +482,15 @@ LSP_Request_Message_Initialize :: struct {
 // Only the parts of ClientCapabilities we act on.
 LSP_Client_Capabilities :: struct {
     general: *LSP_General_Client_Capabilities;
+    workspace: *LSP_Workspace_Client_Capabilities;
+}
+
+LSP_Workspace_Client_Capabilities :: struct {
+    didChangeWatchedFiles: *LSP_Dynamic_Registration_Capability;
+}
+
+LSP_Dynamic_Registration_Capability :: struct {
+    dynamicRegistration: bool;
 }
 
 LSP_General_Client_Capabilities :: struct {

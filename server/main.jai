@@ -21,6 +21,7 @@ Server :: struct {
     shutdown_requested := false; // shutdown request received; only exit is accepted now
     exit_code: s32 = 0;
     position_encoding: Position_Encoding = .UTF16; // Negotiated in initialize.
+    can_register_file_watchers := false;           // Client supports dynamic didChangeWatchedFiles.
 
     // This is from the config file
     local_modules: [..]string;
@@ -31,6 +32,8 @@ Server :: struct {
     project_root: string;
     files: Table(string, *Program_File);
     files_to_be_analyzed: [..]*Program_File;
+
+    config_lock: Mutex; // Guards the config fields above (read by the diagnostics thread).
 
     memory_files_lock: Mutex;
     memory_files: Table(string, [..]u8); // @todo: This is probably dumb - store files as array of lines instead (is this good idea?) // @ToDo: Keep track of a modified flag per file
@@ -250,6 +253,58 @@ load_config_file :: () {
     }
 }
 
+// Reads jails.json (with defaults for anything missing) and parses the roots. Safe to call
+// again when the config changes; the diagnostics thread snapshots config under config_lock.
+load_project :: () {
+    {
+        lock(*server.config_lock);
+        defer unlock(*server.config_lock);
+
+        array_reset(*server.local_modules);
+        server.roots = .[];
+        server.build_root = "";
+        server.intermediate_path = "";
+        server.user_options = .{};
+
+        load_config_file();
+
+        if server.build_root.count == 0 {
+            server.build_root = find_entry_file(server.project_root);
+        }
+
+        if server.roots.count == 0 {
+            roots := NewArray(1, string);
+            roots[0] = ifx server.build_root.count > 0 then server.build_root else find_entry_file(server.project_root);
+            server.roots = roots;
+        }
+
+        // Include $workingDirectory/modules as a default local module path (like a compiler)
+        array_add_if_unique(*server.local_modules, "modules");
+    }
+
+    log("Server.local_modules: %", server.local_modules);
+    log("Server.roots: %", server.roots);
+    log("Server.intermediate_path: %", server.intermediate_path);
+
+    for root: server.roots {
+        absolute_path: string;
+        if starts_with(root, "/") {
+            absolute_path = root;
+        } else {
+            absolute_path = join(server.project_root, root, separator="/",, temp);
+        }
+
+        absolute_path = normalize_path(absolute_path,, temp);
+        parse_file(absolute_path, true);
+    }
+
+    // Parse Runtime Support and Preload
+    parse_file(tprint("%/modules/Runtime_Support.jai", server.args.jai_path), true);
+    parse_file(tprint("%/modules/Preload.jai", server.args.jai_path), true);
+
+    analyze_files();
+}
+
 create_diagnostics_metaprogram :: () {
     METAPROGRAM_SOURCE := #run -> string {
         project_dir := join(path_strip_filename(#file), "..");
@@ -304,6 +359,9 @@ get_root_from_initialization :: (body: LSP_Request_Message_Initialize) -> (bool,
 }
 
 handle_request :: (request: LSP_Request_Message, raw_request: string) {
+    // Responses to our own requests (e.g. client/registerCapability) have an id but no method.
+    if request.method.count == 0 return;
+
     // Lifecycle: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#lifeCycleMessages
     if request.method == "exit" {
         server.quit = true;
@@ -341,7 +399,20 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
             server.shutdown_requested = true;
             lsp_respond(request.id, null);
 
-        case "initialized"; // Nothing to do.
+        case "initialized";
+            if server.can_register_file_watchers register_file_watchers();
+
+        case "workspace/didChangeWatchedFiles";
+            success, body := json_parse_string(raw_request, LSP_Did_Change_Watched_Files,, temp);
+            if !success {
+                log_error("Unable to parse workspace/didChangeWatchedFiles message");
+                return;
+            }
+
+            handle_did_change_watched_files(body);
+
+        case "workspace/didChangeConfiguration";
+            reload_project();
         case "$/cancelRequest"; // Requests are handled synchronously, there's nothing to cancel.
         case "$/setTrace";
         case "initialize";
@@ -364,6 +435,11 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
                 }
             }
             log("Position encoding: %", position_encoding_name(server.position_encoding));
+
+            workspace_capabilities := body.params.capabilities.workspace;
+            if workspace_capabilities && workspace_capabilities.didChangeWatchedFiles {
+                server.can_register_file_watchers = workspace_capabilities.didChangeWatchedFiles.dynamicRegistration;
+            }
 
             // The order of precedence for establishing our project_root is:
             // - workspaceFolder (initially we only use the first path specified)
@@ -390,45 +466,7 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
             }
 
             log("Project Root: %", server.project_root);
-            load_config_file();
-
-            if server.build_root.count == 0 {
-                server.build_root = find_entry_file(server.project_root);
-            }
-
-            if server.roots.count == 0 {
-                roots := NewArray(1, string);
-                roots[0] = ifx server.build_root.count > 0 then server.build_root else find_entry_file(server.project_root);
-                server.roots = roots;
-            }
-
-            // Include $workingDirectory/modules as a default local module path (like a compiler)
-            array_add_if_unique(*server.local_modules, "modules");
-
-            log("Server.local_modules: %", server.local_modules);
-            log("Server.roots: %", server.roots);
-            log("Server.intermediate_path: %", server.intermediate_path);
-
-            for root: server.roots {
-                absolute_path: string;
-                if starts_with(root, "/") {
-                    absolute_path = root;
-                } else {
-                    absolute_path = join(server.project_root, root, separator="/",, temp);
-                }
-
-                absolute_path = normalize_path(absolute_path,, temp);
-                parse_file(absolute_path, true);
-            }
-
-            // Parse Runtime Support and Preload
-            {
-                parse_file(tprint("%/modules/Runtime_Support.jai", server.args.jai_path), true);
-                parse_file(tprint("%/modules/Preload.jai", server.args.jai_path), true);
-            }
-
-
-            analyze_files();
+            load_project();
 
             to_send: LSP_Result_Initialize;
             to_send.capabilities.positionEncoding = position_encoding_name(server.position_encoding);
@@ -686,6 +724,7 @@ main :: () {
 
     server.files_to_be_analyzed.allocator = context.default_allocator;
 
+    init(*server.config_lock);
     init_memory_files();
     defer deinit_memory_files();
 
@@ -763,6 +802,7 @@ main :: () {
 #load "selection_range.jai";
 #load "document_link.jai";
 #load "semantic_tokens.jai";
+#load "watched_files.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

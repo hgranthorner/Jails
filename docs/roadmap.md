@@ -211,12 +211,17 @@ Landed: the compiler output is parsed in full (`parse_compiler_diagnostics`). Ev
 are cleared after the build instead of before it, so the editor no longer flickers. Warnings
 are parsed, but no test produces one yet.
 
-### [ ] 3.2 Watched files and config reload
+### [x] 3.2 Watched files and config reload
 - Register for `workspace/didChangeWatchedFiles` on `**/*.jai` and `jails.json`
   (dynamic registration via `client/registerCapability` if the client supports it).
 - Re-parse changed `.jai` files not open in the editor (memory files take precedence).
 - On `jails.json` change, reload config (`load_config_file`), re-parse roots.
 - Handle `workspace/didChangeConfiguration` as a trigger for the same reload.
+
+Landed in `server/watched_files.jai` plus `load_project()` in `main.jai`, which initialize now
+uses too. Config fields are guarded by `server.config_lock`, and the diagnostics thread works
+from a snapshot. Responses to our own requests (no `method`) are ignored in `handle_request`.
+Newly created files that nothing loads yet are left alone until a loader changes.
 
 ### [ ] 3.3 Progress reporting
 Use `window/workDoneProgress/create` + `$/progress` around the initial parse/analyze in

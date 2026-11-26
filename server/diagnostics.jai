@@ -87,8 +87,32 @@ resolve_jai_executable :: () -> string, bool {
 }
 
 run_diagnostics_now :: () {
-    if server.build_root.count == 0 return;
-    build_root_absolute := join(server.project_root, server.build_root, separator="/");
+    // Snapshot the config: the main thread may reload it while the compiler runs.
+    Config :: struct {
+        build_root: string;
+        project_root: string;
+        intermediate_path: string;
+        local_modules: []string;
+        jai_exe_path: string;
+        jai_exe_found: bool;
+    }
+    config: Config;
+    {
+        lock(*server.config_lock);
+        defer unlock(*server.config_lock);
+        config.build_root = copy_string(server.build_root,, temp);
+        config.project_root = copy_string(server.project_root,, temp);
+        config.intermediate_path = copy_string(server.intermediate_path,, temp);
+        modules := NewArray(server.local_modules.count, string,, temp);
+        for server.local_modules modules[it_index] = copy_string(it,, temp);
+        config.local_modules = modules;
+        exe_path, found := resolve_jai_executable();
+        config.jai_exe_path = copy_string(exe_path,, temp);
+        config.jai_exe_found = found;
+    }
+
+    if config.build_root.count == 0 return;
+    build_root_absolute := join(config.project_root, config.build_root, separator="/");
     defer free(build_root_absolute);
 
     log("Running diagnostics %", build_root_absolute);
@@ -96,7 +120,7 @@ run_diagnostics_now :: () {
     command: [..] string;
     defer array_free(command);
 
-    jai_exe_path, found := resolve_jai_executable();
+    jai_exe_path, found := config.jai_exe_path, config.jai_exe_found;
     if !found {
         log_error("Diagnostics: could not find the Jai compiler executable in '%/bin' (tried '%', '%' and 'jai').", server.args.jai_path, server.args.jai_exe_name, DEFAULT_JAI_EXE_NAME);
         return;
@@ -110,21 +134,21 @@ run_diagnostics_now :: () {
         array_add(*command, "-x64");
     }
 
-    for local_module_folder: server.local_modules {
+    for local_module_folder: config.local_modules {
         array_add(*command, "-import_dir", local_module_folder);
     }
 
     array_add(*command, "+jails_diagnostics");
 
-    if server.intermediate_path.count > 0 {
-        joined := join(server.project_root, server.intermediate_path, separator="/",, temp);
+    if config.intermediate_path.count > 0 {
+        joined := join(config.project_root, config.intermediate_path, separator="/",, temp);
         normalised := normalize_path(joined,, temp);
         array_add(*command, "-intermediate_path", normalised);
     }
 
     array_add(*command, "---", "import_dir", server.diagnostics_metaprogram_path);
 
-    result, output, error, timeout_reached := run_command(..command, working_directory=server.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
+    result, output, error, timeout_reached := run_command(..command, working_directory=config.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
     if timeout_reached {
         log_error("Diagnostics: the compiler did not finish within % ms, skipping diagnostics for this run.", DIAGNOSTICS_TIMEOUT_MS);
         return;
