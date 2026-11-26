@@ -4,6 +4,7 @@ Jails is an experimental language server for the Jai programming language.
 ## Features
 - Basic Go-To Definition
 - Hover with declaration signatures, inferred types and doc comments
+- Find references
 - Autocomplete for available symbols (types, procedures etc)
 - Signature help for procedure calls
 - Error reporting from the compiler

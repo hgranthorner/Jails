@@ -23,6 +23,43 @@ resolve_at_position :: (file: *Program_File, position: LSP_Position) -> Cursor_T
     return result;
 }
 
+// The declaration the cursor is on: the target of an identifier, or a declaration whose name
+// is under the cursor. Also returns the location of the name/identifier under the cursor.
+resolve_symbol_at :: (file: *Program_File, position: LSP_Position) -> target: *Node, name_location: Node.Location {
+    cursor := resolve_at_position(file, position);
+
+    if cursor.ident && cursor.targets.count > 0 {
+        return cursor.targets[0], cursor.ident.location;
+    }
+
+    // A member name inside an enum body, e.g. `GREEN;` in `Color :: enum { GREEN; }`.
+    if cursor.ident && cursor.ident.parent && cursor.ident.parent.kind == .BLOCK {
+        block := cast(*Block) cursor.ident.parent;
+        if block.parent && block.parent.kind == .ENUM {
+            member := get_block_member(block, cursor.ident);
+            if member return member, cursor.ident.location;
+        }
+    }
+
+    if cursor.cursor_node && cursor.cursor_node.kind == .DECLARATION {
+        decl := cast(*Declaration) cursor.cursor_node;
+        name_location := declaration_name_location(decl);
+        if contains(name_location, lsp_location_to_node_location(position, file.path)) {
+            return decl, name_location;
+        }
+    }
+
+    return null, .{};
+}
+
+// Location of just the name in `name :: ...` / `name: T` / `name := ...`.
+declaration_name_location :: (decl: *Declaration) -> Node.Location {
+    location := decl.location;
+    location.l1 = location.l0;
+    location.c1 = location.c0 + decl.name.count;
+    return location;
+}
+
 resolve_identifier :: (ident: *Identifier) -> []*Node {
     single :: (node: *Node) -> []*Node {
         if !node return .[];

@@ -12,25 +12,7 @@ handle_hover :: (request: LSP_Request_Message_Hover) {
         return;
     }
 
-    cursor := resolve_at_position(file, request.params.position);
-
-    target: *Node;
-    range_node: *Node;
-    range_location: Node.Location;
-
-    if cursor.ident && cursor.targets.count > 0 {
-        target = cursor.targets[0];
-        range_location = cursor.ident.location;
-    } else if cursor.cursor_node && cursor.cursor_node.kind == .DECLARATION {
-        // Hovering the name of a declaration itself.
-        decl := cast(*Declaration) cursor.cursor_node;
-        name_location := declaration_name_location(decl);
-        if contains(name_location, lsp_location_to_node_location(request.params.position, file.path)) {
-            target = decl;
-            range_location = name_location;
-        }
-    }
-
+    target, range_location := resolve_symbol_at(file, request.params.position);
     if !target {
         lsp_respond(request.id, null);
         return;
@@ -67,13 +49,6 @@ location_source_text :: (location: Node.Location) -> string {
 }
 
 #scope_file
-
-declaration_name_location :: (decl: *Declaration) -> Node.Location {
-    location := decl.location;
-    location.l1 = location.l0;
-    location.c1 = location.c0 + decl.name.count;
-    return location;
-}
 
 hover_code :: (target: *Node) -> string {
     if target.kind != .DECLARATION return trim_code(location_source_text(target.location));

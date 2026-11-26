@@ -560,6 +560,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_hover(body);
 
+        case "textDocument/references";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_References,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/references message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_references(body);
+
         case;
             if is_request(request) {
                 lsp_respond_error(request.id, .METHOD_NOT_FOUND, tprint("Unsupported method '%'", request.method));
@@ -665,6 +675,7 @@ main :: () {
 #load "goto.jai";
 #load "signature_help.jai";
 #load "hover.jai";
+#load "references.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

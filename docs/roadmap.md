@@ -110,7 +110,7 @@ Landed (ahead of 1.1) as `server/resolve.jai`: `resolve_at_position(file, positi
 the cursor node, identifier and target declarations; `resolve_identifier(ident)` for an AST
 identifier. Go to definition now always returns an array of locations.
 
-### [ ] 1.3 Find references (`textDocument/references`)
+### [x] 1.3 Find references (`textDocument/references`)
 - Target = `resolve_declaration_at`. If the cursor is on a declaration's name, the target is
   that declaration.
 - Candidate files: the target's file plus `get_files_that_use` / `get_files_that_load`
@@ -123,6 +123,12 @@ identifier. Go to definition now always returns an array of locations.
 - Restrict to files under `server.project_root` + local modules by default (don't scan the
   whole standard library).
 - Add a perf sanity test on a larger fixture (e.g. Jails itself); log timing.
+
+Landed in `server/references.jai` (`find_references`, `reference_search_files`, reused by
+highlight/rename). Declarations are compared by name + position because enum members without
+values get a fresh synthesized `Declaration` on every lookup. Measured on Jails itself:
+`server` (112 refs) in ~4ms, `get_node_type` (21 refs) in ~12ms. Not yet found: inferred enum
+values in typed declarations and `case` (same resolver gap as go to definition).
 
 ### [ ] 1.4 Document highlight (`textDocument/documentHighlight`)
 References restricted to the current file. Mark the declaration as `Write` (kind 3), others

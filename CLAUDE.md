@@ -53,6 +53,7 @@ server/
   signature_help.jai  textDocument/signatureHelp
   symbols.jai         documentSymbol, workspace/symbol
   hover.jai           textDocument/hover (+ location_source_text, doc comment lookup)
+  references.jai      textDocument/references (find_references, same_declaration)
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
@@ -86,6 +87,10 @@ todo.md               older language-support todo list
   `node_location_to_lsp_location`, `lsp_range_from_node`. Off the main thread (diagnostics),
   use `byte_column_to_lsp_column` with the line text instead of `server.files`. Find nodes with
   `get_node_by_location(file, loc, kind_filter)`.
+- **Comparing declarations**: use `same_declaration(a, b)`, not `==`. Some lookups synthesize
+  a new `Declaration` each time (enum members without values).
+- **Reserved words** like `context` can't be field names. Use another name with
+  `@JsonName(context)`.
 - **Printing AST**: `ast_print(*builder, node)` from `jai_parser/ast_print.jai`.
 
 ## Rules

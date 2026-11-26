@@ -4,7 +4,7 @@ Math :: #import "Math";
 
 Color :: enum {
     RED;
-    GREEN;
+    GRE/*|enum_member_decl*/EN;
     BLUE;
 }
 
@@ -44,4 +44,10 @@ main :: () {
     print("%\n", Ma/*|module_alias*/th.PI);
     pri/*|hover_print*/nt("%\n", pla/*|local*/yer);
     print("%\n", /*|use_area*/area(rect));
+}
+
+// Same local name as in main; must not show up in main's `player` references.
+helper :: () {
+    player: Player;
+    player.health = 1;
 }
