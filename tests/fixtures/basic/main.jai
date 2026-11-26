@@ -10,14 +10,14 @@ Color :: enum {
 
 Player :: struct {
     name: string;
-    health: int;
+    health: int; // Hit points.
     color: Color;
     position: Math.Vector2;
 }
 
 // Creates a player with the given name.
-make_player :: (name: string, health := 100) -> Player {
-    p: Player;
+make_/*|hover_decl_name*/player :: (name: string, health := 100) -> Player {
+    p: Pla/*|hover_struct*/yer;
     p.name = name;
     p.health = health;
     return p;
@@ -26,7 +26,7 @@ make_player :: (name: string, health := 100) -> Player {
 main :: () {
     player := make_player(/*|sig_first*/"bob", /*|sig_second*/50);
     player.color = .GR/*|enum_assign*/EEN;
-    favorite: Color = .BL/*|enum_decl*/UE;
+    favorite: Col/*|hover_enum*/or = .BL/*|enum_decl*/UE;
     if favorite == {
         case .RE/*|enum_case*/D; print("red\n");
     }
@@ -42,6 +42,6 @@ main :: () {
 
     print("% % %\n", player.hea/*|member*/lth, total, a);
     print("%\n", Ma/*|module_alias*/th.PI);
-    print("%\n", pla/*|local*/yer);
+    pri/*|hover_print*/nt("%\n", pla/*|local*/yer);
     print("%\n", /*|use_area*/area(rect));
 }

@@ -550,6 +550,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_signature_help(body);
 
+        case "textDocument/hover";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Hover,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/hover message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_hover(body);
+
         case;
             if is_request(request) {
                 lsp_respond_error(request.id, .METHOD_NOT_FOUND, tprint("Unsupported method '%'", request.method));

@@ -52,7 +52,7 @@ server/
   completition.jai    textDocument/completion   (sic, the filename is misspelled; leave it)
   signature_help.jai  textDocument/signatureHelp
   symbols.jai         documentSymbol, workspace/symbol
-  hover.jai           commented-out hover prototype
+  hover.jai           textDocument/hover (+ location_source_text, doc comment lookup)
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics

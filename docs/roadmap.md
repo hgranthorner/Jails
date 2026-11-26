@@ -84,7 +84,7 @@ compiler diagnostics all convert. New code must build LSP ranges with `lsp_range
 
 ## Phase 1 — Hover and references (highest value)
 
-### [ ] 1.1 Hover (`textDocument/hover`)
+### [x] 1.1 Hover (`textDocument/hover`)
 `server/hover.jai` is a fully commented-out prototype; `hoverProvider` is commented out.
 - Resolve the identifier under the cursor (reuse the logic from `handle_goto`, including dot
   paths via `goto_dot_path_member`/`get_dot_path`, enum inferred values, procedure args).
@@ -94,6 +94,11 @@ compiler diagnostics all convert. New code must build LSP ranges with `lsp_range
 - Append doc comments: comments in `file.comments` that end on the line(s) directly above the
   declaration (and trailing same-line comments).
 - Return `range` covering the hovered identifier.
+
+Landed in `server/hover.jai`, built on `resolve.jai`. Shows the declaration's own source text
+(procedure header only; struct/enum bodies capped at 30 lines), `name: Type` for inferred
+declarations, and doc comments: contiguous line comments directly above a declaration that
+starts its line, or a trailing comment on the same line. Also works on a declaration's name.
 
 ### [x] 1.2 Shared "symbol at position" helper
 Hover, definition, references, rename and highlight all need "which declaration does the
