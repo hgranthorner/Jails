@@ -50,7 +50,7 @@ editor buffer agree. Found while writing it:
   editor buffer that differs from disk at open time is ignored until the first change.
 - A clean build publishes no diagnostics at all (fine for the client, worth knowing in tests).
 
-### [ ] 0.2 Protocol robustness
+### [x] 0.2 Protocol robustness
 - Respond with `MethodNotFound` (-32601) to unknown *requests* (have an `id`); ignore unknown
   *notifications*.
 - Every `json_parse_string` failure path in `handle_request` responds with `InvalidParams`
@@ -60,6 +60,11 @@ editor buffer agree. Found while writing it:
 - Accept and ignore `$/cancelRequest` and `$/setTrace` (requests are handled synchronously, so
   there's nothing to cancel yet).
 - Handle `initialized` explicitly (no-op) so it doesn't log as unknown.
+
+Landed with a safety net in `handle_request`: if a handler returns without responding to a
+request, it responds `null` and logs an error. Also rejects requests before `initialize`
+(`ServerNotInitialized`), answers malformed JSON with `ParseError`, and fixes error codes being
+serialized as enum names (jaison writes enums by name, so codes are stored as `s32`).
 
 ### [ ] 0.3 Position encoding audit
 LSP defaults to UTF-16 code-unit columns; `Node.Location` columns come from the lexer (bytes).

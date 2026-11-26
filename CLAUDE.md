@@ -89,7 +89,11 @@ todo.md               older language-support todo list
   stray `print` corrupts the stream. Use `log` / `log_error`, which become
   `window/logMessage`.
 - **Every request gets a response**, including on parse failure or "nothing found"
-  (`lsp_respond(id, null)` or `lsp_respond_with_error`). Notifications get none.
+  (`lsp_respond(id, null)`, `lsp_respond_error(id, code, msg)`, or `respond_invalid_params`).
+  Notifications get none. `handle_request` falls back to replying `null` and logs an error if a
+  handler forgets. Don't rely on that.
+- jaison serializes enums **by name**. Any enum that must be a number on the wire (error codes,
+  `kind`s, severities) needs to be stored as an integer type in the LSP struct.
 - Advertise a capability in `LSP_Result_Initialize` only in the same change that implements it.
 - Optional LSP fields: use pointer types (null is omitted or serialized as null by jaison).
   Check how existing structs in `lsp_interface.jai` do it before adding new ones.

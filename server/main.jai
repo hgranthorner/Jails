@@ -17,6 +17,9 @@ User_Options :: struct {
 Server :: struct {
     args: Args;
     quit := false;
+    initialized := false;       // initialize request handled
+    shutdown_requested := false; // shutdown request received; only exit is accepted now
+    exit_code: s32 = 0;
 
     // This is from the config file
     local_modules: [..]string;
@@ -300,19 +303,53 @@ get_root_from_initialization :: (body: LSP_Request_Message_Initialize) -> (bool,
 }
 
 handle_request :: (request: LSP_Request_Message, raw_request: string) {
-    // log("Got %", request.method);
+    // Lifecycle: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#lifeCycleMessages
+    if request.method == "exit" {
+        server.quit = true;
+        server.exit_code = xx ifx server.shutdown_requested then 0 else 1;
+        return;
+    }
 
+    if server.shutdown_requested {
+        if is_request(request) lsp_respond_error(request.id, .INVALID_REQUEST, "Server is shutting down");
+        return;
+    }
+
+    if !server.initialized && request.method != "initialize" {
+        if is_request(request) lsp_respond_error(request.id, .SERVER_NOT_INITIALIZED, "Server has not been initialized");
+        return;
+    }
+
+    lsp_responded = false;
+    dispatch_request(request, raw_request);
+
+    // Every request must get exactly one response, otherwise the client waits forever.
+    if is_request(request) && !lsp_responded {
+        log_error("No response was sent for '%', responding with null.", request.method);
+        lsp_respond(request.id, null);
+    }
+}
+
+respond_invalid_params :: (request: LSP_Request_Message) {
+    if is_request(request) lsp_respond_error(request.id, .INVALID_PARAMS, tprint("Invalid params for '%'", request.method));
+}
+
+dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
     if request.method == {
         case "shutdown";
-            server.quit = true;
+            server.shutdown_requested = true;
             lsp_respond(request.id, null);
+
+        case "initialized"; // Nothing to do.
+        case "$/cancelRequest"; // Requests are handled synchronously, there's nothing to cancel.
+        case "$/setTrace";
         case "initialize";
             log("Jails version: %", VERSION);
 
             success, body := json_parse_string(raw_request, LSP_Request_Message_Initialize,, temp);
             if !success {
                 log_error("Unable to parse initialize message");
-                // @Incomplete: report error back!
+                respond_invalid_params(request);
                 return;
             }
 
@@ -337,6 +374,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
                     server.project_root = normalize_and_copy_path(cwd);
                 } else {
                     log_error("Unable to fallback to the current working directory as the project root. Exiting.");
+                    lsp_respond_error(request.id, .INTERNAL_ERROR, "Unable to determine the project root");
                     return;
                 }
             }
@@ -384,6 +422,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
 
             to_send: LSP_Result_Initialize;
             lsp_respond(body.id, to_send);
+            server.initialized = true;
 
             run_diagnostics();
 
@@ -391,6 +430,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Request_Message_Definition,, temp);
             if !success {
                 log_error("Unable to parse textDocument/definition message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -400,6 +440,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
                 log_error("Unable to parse textDocument/divSave message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -414,6 +455,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Did_Open_Text_Document,, temp);
             if !success {
                 log_error("Unable to parse textDocument/didOpen message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -433,6 +475,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Did_Change_Text_Document,, temp);
             if !success {
                 log_error("Unable to parse textDocument/didChange message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -445,6 +488,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Request_Message_Document_Symbol,, temp);
             if !success {
                 log_error("Unable to parse textDocument/documentSymbol message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -456,6 +500,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Request_Message_Workspace_Symbol,, temp);
             if !success {
                 log_error("Unable to parse workspace/symbol message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -467,6 +512,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Did_Close_Text_Document,, temp);
             if !success {
                 log_error("Unable to parse textDocument/dicClose message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -477,6 +523,7 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Request_Message_Completion,, temp);
             if !success {
                 log_error("Unable to parse textDocument/completion message");
+                respond_invalid_params(request);
                 return;
             }
 
@@ -486,19 +533,17 @@ handle_request :: (request: LSP_Request_Message, raw_request: string) {
             success, body := json_parse_string(raw_request, LSP_Request_Message_Signature_Help,, temp);
             if !success {
                 log_error("Unable to parse textDocument/completion message");
+                respond_invalid_params(request);
                 return;
             }
 
             handle_signature_help(body);
 
-        case "textDocument/hover";
-            // success, body := json_parse_string(raw_request, LSP_Request_Message_Hover,, temp);
-            // if !success {
-            //     log_error("Unable to parse textDocument/completion message");
-            //     return;
-            // }
-
-            // handle_hover(body);
+        case;
+            if is_request(request) {
+                lsp_respond_error(request.id, .METHOD_NOT_FOUND, tprint("Unsupported method '%'", request.method));
+            }
+            // Unknown notifications (including other $/ ones) are ignored per spec.
     }
 }
 
@@ -553,6 +598,7 @@ main :: () {
         parseOK, request := json_parse_string(body, LSP_Request_Message,, temp);
         if !parseOK {
             log_error("Unable to parse as json:\n%\n\n", body);
+            lsp_respond_error(JSON_Value.{}, .PARSE_ERROR, "Unable to parse message as JSON");
             continue;
         }
 
@@ -563,7 +609,7 @@ main :: () {
     }
 
     log("Shutdown");
-    exit(0);
+    exit(server.exit_code);
 }
 
 #import "Compiler";

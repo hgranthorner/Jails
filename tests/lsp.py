@@ -220,9 +220,27 @@ class Client:
             self.cond.notify_all()
 
     def _send(self, msg):
-        body = json.dumps(msg).encode("utf-8")
+        self.send_body(json.dumps(msg).encode("utf-8"))
+
+    def send_body(self, body):
+        """Send a raw (possibly malformed) message body with framing."""
         self.proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
         self.proc.stdin.flush()
+
+    def wait_for_response(self, rid, timeout=DEFAULT_TIMEOUT):
+        deadline = time.time() + timeout
+        with self.cond:
+            while rid not in self.responses:
+                if self.closed:
+                    raise LspError("Server exited while waiting for response %r" % rid)
+                left = deadline - time.time()
+                if left <= 0:
+                    raise Timeout("No response %r within %.1fs" % (rid, timeout))
+                self.cond.wait(left)
+            return self.responses.pop(rid)
+
+    def wait_exit(self, timeout=5.0):
+        return self.proc.wait(timeout=timeout)
 
     # --- API -------------------------------------------------------------
 
@@ -240,16 +258,10 @@ class Client:
         if params is not None:
             msg["params"] = params
         self._send(msg)
-        deadline = time.time() + timeout
-        with self.cond:
-            while rid not in self.responses:
-                if self.closed:
-                    raise LspError("Server exited while waiting for %s (exit code %s)" % (method, self.proc.poll()))
-                left = deadline - time.time()
-                if left <= 0:
-                    raise Timeout("No response to %s within %.1fs" % (method, timeout))
-                self.cond.wait(left)
-            return self.responses.pop(rid)
+        try:
+            return self.wait_for_response(rid, timeout)
+        except (LspError, Timeout) as e:
+            raise type(e)("%s: %s (exit code %s)" % (method, e, self.proc.poll()))
 
     def request(self, method, params=None, timeout=DEFAULT_TIMEOUT):
         resp = self.request_raw(method, params, timeout)

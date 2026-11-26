@@ -25,7 +25,7 @@ LSP_Request_Message :: struct {
 }
 
 LSP_Response_Error :: struct (Data_Type: Type) {
-    code: LSP_Error_Codes;
+    code: s32; // LSP_Error_Codes. Stored as s32 because jaison serializes enums by name.
     message: string;
     data: Data_Type;
 }
@@ -776,16 +776,42 @@ lsp_send :: (data: $T) {
     print("Content-Length: %\r\n\r\n%", body.count, body);
 }
 
+// Set whenever a response is sent for the request currently being handled. handle_request
+// uses it to guarantee every request gets exactly one response. Only touched on the main thread.
+lsp_responded: bool;
+
 lsp_respond :: (id: JSON_Value, data: $T) {
     Full_Reply :: struct {
         using response: LSP_Response_Message;
         result: T;
     }
 
+    lsp_responded = true;
     lsp_send(Full_Reply.{
         response.id=id,
         result=data,
     });
+}
+
+lsp_respond_error :: (id: JSON_Value, code: LSP_Error_Codes, message: string) {
+    reply: struct {
+        using response: LSP_Response_Message;
+        error: struct {
+            code: s32; // LSP_Error_Codes; jaison would serialize the enum by name.
+            message: string;
+        };
+    };
+
+    reply.id = id;
+    reply.error.code = xx code;
+    reply.error.message = message;
+
+    lsp_responded = true;
+    lsp_send(reply);
+}
+
+is_request :: (message: LSP_Request_Message) -> bool {
+    return message.id.type == .NUMBER || message.id.type == .STRING;
 }
 
 // lsp_respond_with_already_json_serialized_result_data :: (id: u32, data: string){
@@ -812,6 +838,7 @@ lsp_respond_with_error :: (id: JSON_Value, code: LSP_Error_Codes, message: strin
     };
 
     reply.id = id;
-    reply.error = .{code, message, data};
+    reply.error = .{xx code, message, data};
+    lsp_responded = true;
     lsp_send(reply);
 }
