@@ -54,6 +54,18 @@ def definition_of_inferred_enum_value_in_assignment(s):
 
 
 @test("basic")
+def definition_of_inferred_enum_value_in_typed_declaration(s):
+    rel, rng = single_definition(s, "enum_decl")
+    assert s.text_at(rel, rng) == "BLUE", s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_inferred_enum_value_in_switch_case(s):
+    rel, rng = single_definition(s, "enum_case")
+    assert s.text_at(rel, rng) == "RED", s.text_at(rel, rng)
+
+
+@test("basic")
 def definition_of_module_alias(s):
     rel, rng = single_definition(s, "module_alias")
     assert s.text_at(rel, rng).startswith('Math :: #import "Math"'), s.text_at(rel, rng)

@@ -44,8 +44,8 @@ Landed as `tests/lsp.py` (client, fixtures, `/*|name*/` markers), `tests/run.py`
 editor buffer agree. Found while writing it:
 - Inferred-enum completion (`x = .`) only works when nothing is typed after the `.`; with a
   partial name (`.GR|`) it falls back to the generic list.
-- Go to definition on inferred enum values works in assignments but returns null in typed
-  declarations (`c: Color = .BLUE`) and `case .RED`.
+- ~~Go to definition on inferred enum values works in assignments but returns null in typed
+  declarations (`c: Color = .BLUE`) and `case .RED`.~~ Fixed before 1.5.
 - `didOpen` doesn't re-parse a file already parsed from disk (non-forced `parse_file`), so an
   editor buffer that differs from disk at open time is ignored until the first change.
 - A clean build publishes no diagnostics at all (fine for the client, worth knowing in tests).
@@ -127,8 +127,8 @@ identifier. Go to definition now always returns an array of locations.
 Landed in `server/references.jai` (`find_references`, `reference_search_files`, reused by
 highlight/rename). Declarations are compared by name + position because enum members without
 values get a fresh synthesized `Declaration` on every lookup. Measured on Jails itself:
-`server` (112 refs) in ~4ms, `get_node_type` (21 refs) in ~12ms. Not yet found: inferred enum
-values in typed declarations and `case` (same resolver gap as go to definition).
+`server` (112 refs) in ~4ms, `get_node_type` (21 refs) in ~12ms. Inferred enum values in
+typed declarations and `case` were fixed in the resolver before 1.5.
 
 ### [x] 1.4 Document highlight (`textDocument/documentHighlight`)
 References restricted to the current file. Mark the declaration as `Write` (kind 3), others

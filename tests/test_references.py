@@ -106,3 +106,11 @@ def references_on_nothing_returns_null(s):
     params = s.at("main.jai", "sig_first")
     params["context"] = {"includeDeclaration": True}
     assert s.request("textDocument/references", params) is None
+
+
+@test("basic")
+def references_to_enum_member_include_typed_declaration_and_case(s):
+    blue = refs(s, "enum_decl")
+    assert lines_in(blue, "main.jai") == [line_of(s, "main.jai", "BLUE;"), line_of(s, "main.jai", "favorite: Color = .BLUE")], blue
+    red = refs(s, "enum_case")
+    assert lines_in(red, "main.jai") == [line_of(s, "main.jai", "RED;"), line_of(s, "main.jai", "case .RED;")], red

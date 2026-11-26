@@ -144,18 +144,38 @@ resolve_struct_literal_member :: (ident: *Identifier) -> handled: bool, target: 
     return true, decl;
 }
 
-// `x = .VALUE`: an inferred enum value compared or assigned to something typed.
+// `.VALUE` where the enum type is inferred from context:
+//   `x = .VALUE` / `x == .VALUE`, `x: Enum = .VALUE`, and `if x == { case .VALUE; }`.
 resolve_inferred_enum_value :: (ident: *Identifier) -> handled: bool, target: *Node {
     if !ident.parent || ident.parent.kind != .UNARY_OPERATION return false, null;
 
     unary_op := cast(*Unary_Operation, ident.parent);
-    if unary_op.operation != .DOT return false, null;
-    if !unary_op.parent || unary_op.parent.kind != .BINARY_OPERATION return false, null;
+    if unary_op.operation != .DOT || !unary_op.parent return false, null;
 
-    binary_op_type := get_node_type(unary_op.parent, true);
-    if !binary_op_type return false, null;
+    context_type: *Node;
+    parent := unary_op.parent;
 
-    decl := get_member_in(binary_op_type, ident);
+    if parent.kind == {
+        case .BINARY_OPERATION;
+            context_type = get_node_type(parent, true);
+
+        case .DECLARATION;
+            context_type = get_node_type(parent);
+
+        case .CASE;
+            // `if x == { case .VALUE; }`: the type of the switch condition.
+            if parent.parent && parent.parent.kind == .BLOCK && parent.parent.parent && parent.parent.parent.kind == .IF {
+                if_node := cast(*If) parent.parent.parent;
+                context_type = get_node_type(if_node.condition, true);
+            }
+
+        case;
+            return false, null;
+    }
+
+    if !context_type return false, null;
+
+    decl := get_member_in(context_type, ident);
     if !decl return false, null;
     return true, decl;
 }
