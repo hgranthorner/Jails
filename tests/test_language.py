@@ -123,7 +123,8 @@ def dereference_is_offered_after_pointer_dot(s):
     for marker in ("ptr_member", "ptr_nested", "generic_member"):
         items = s.request("textDocument/completion", s.at("main.jai", marker))
         assert items[0]["label"] == "*" and items[0]["labelDetails"]["description"] == "dereference", (marker, items[:2])
-        assert [i["label"] for i in items[1:]] == ["name", "hp", "next"], marker
+        members = [i["label"] for i in items[1:] if i["labelDetails"]["description"] != "method-style call"]
+        assert members == ["name", "hp", "next"], (marker, members)
 
 
 @test("language")
@@ -139,3 +140,40 @@ def using_only_and_except_filter_members(s):
 def local_using_respects_filters(s):
     labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "local_using"))]
     assert "py" in labels and "label" in labels and "pz" not in labels, labels
+
+
+def accept_completion(s, marker, label):
+    """Apply a completion item like an editor: replace the word at the cursor with insertText
+    (snippet placeholders removed) and apply additionalTextEdits. Returns the new line."""
+    import re as _re
+    d = s.open("main.jai")
+    pos = d.pos(marker)
+    item = next(i for i in s.request("textDocument/completion", s.at("main.jai", marker)) if i["label"] == label)
+    line = d.line(pos["line"])
+    start = end = lsp.decode_column(line, pos["character"])
+    while start > 0 and (line[start - 1].isalnum() or line[start - 1] == "_"):
+        start -= 1
+    while end < len(line) and (line[end].isalnum() or line[end] == "_"):
+        end += 1
+    text = _re.sub(r"\$\d+", "", item["insertText"])
+    edits = [(start, end, text)] + [(lsp.decode_column(line, e["range"]["start"]["character"]),
+                                     lsp.decode_column(line, e["range"]["end"]["character"]), e["newText"])
+                                    for e in item["additionalTextEdits"]]
+    for a, b, new in sorted(edits, reverse=True):
+        line = line[:a] + new + line[b:]
+    return item, line
+
+
+@test("language")
+def method_style_completion_rewrites_receiver_into_first_argument(s):
+    item, line = accept_completion(s, "ptr_member", "takes")      # e: *Entity, takes(e: Entity)
+    assert item["labelDetails"]["description"] == "method-style call"
+    assert line.strip() == "y := takes(e.*);", line
+    _, line = accept_completion(s, "method_value", "heal")         # typed: Entity, heal(e: *Entity, ...)
+    assert line.strip() == "heal(*typed, ) = 7;", line
+
+
+@test("language")
+def method_style_completion_only_for_matching_first_parameter(s):
+    labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "only_member"))]
+    assert "takes" not in labels and "heal" not in labels, labels  # a: Only_Xy

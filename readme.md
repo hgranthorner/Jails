@@ -16,7 +16,7 @@ Jails is an experimental language server for the Jai programming language.
 - Call hierarchy (incoming / outgoing calls)
 - Quick fix: add the missing `#import` for an undeclared identifier
 - Picks up file changes made outside the editor and reloads `jails.json` when it changes
-- Autocomplete for available symbols (types, procedures etc), with signatures and docs
+- Autocomplete for available symbols (types, procedures etc), with signatures and docs, named arguments, struct literal members, `context`, and method-style calls (`x.foo` → `foo(x, …)`)
 - Signature help for procedure calls
 - Error reporting from the compiler (all errors, with related locations)
 

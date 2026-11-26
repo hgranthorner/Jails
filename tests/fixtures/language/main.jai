@@ -32,6 +32,7 @@ filters :: () {
 
 make_entity :: () -> Entity { return .{na/*|lit_return*/me = "r", hp = 1}; }
 takes :: (e: Entity) { print("%\n", e); }
+heal :: (e: *Entity, amount: int) { e.hp += amount; }
 
 shadow :: () {
     count := 3;
@@ -55,6 +56,7 @@ main :: () {
     typed: Entity = .{na/*|lit_decl*/me = "a", hp = 1};
     takes(.{h/*|lit_arg*/p = 2});
     typed = .{h/*|lit_assign*/p = 5};
+    typed.h/*|method_value*/p = 7;
     print("% %\n", typed, make_entity());
 
     allocator := context.allo/*|ctx_member*/cator;

@@ -35,6 +35,6 @@
 - [x] Support for compound declaration (`x,y,z: float;`)
 - [x] Autocomplete buildin procedures (`size_of`, `type_of` ...)
 - [ ] Mason registry (nvim)
-- [ ] Implement "fake" methods completions for types that are taken as the first argument of some procedures
+- [x] Implement "fake" methods completions for types that are taken as the first argument of some procedures
 - [ ] Improve Linux and nvim support
 

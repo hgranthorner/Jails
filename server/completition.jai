@@ -210,6 +210,74 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
     lsp_respond(request.id, completions);
 }
 
+MAX_METHOD_COMPLETIONS :: 50;
+
+add_method_style_completions :: (items: *[..]LSP_Completion_Item, request: LSP_Request_Message_Completion, receiver_start: *Node, struct_type: *Struct, receiver_is_pointer: bool) {
+    file := get_file(normalize_path(request.params.textDocument.uri));
+    if !file return;
+
+    // The receiver text `a.b` runs from the start of the path to the `.` before the word
+    // being typed. Only single-line receivers.
+    cursor := lsp_location_to_node_location(request.params.position, file.path);
+    line := get_line_text(file.content, file.line_starts, cursor.l0);
+    word_start := min(cursor.c0, line.count);
+    while word_start > 0 {
+        c := line[word_start - 1];
+        if !((c >= #char "a" && c <= #char "z") || (c >= #char "A" && c <= #char "Z") || (c >= #char "0" && c <= #char "9") || c == #char "_") break;
+        word_start -= 1;
+    }
+    if word_start == 0 || line[word_start - 1] != #char "." return;
+    if receiver_start.location.l0 != cursor.l0 || receiver_start.location.c0 >= word_start - 1 return;
+    receiver := slice(line, receiver_start.location.c0, word_start - 1 - receiver_start.location.c0);
+
+    delete_range := lsp_range_from_node(file.path, cursor.l0, receiver_start.location.c0, cursor.l0, word_start);
+
+    for decl: get_declarations(file) {
+        if items.count >= MAX_METHOD_COMPLETIONS break;
+        if !decl.const || !decl.expression || decl.expression.kind != .PROCEDURE continue;
+        procedure := cast(*Procedure) decl.expression;
+        if procedure.arguments.count == 0 continue;
+
+        first := unwrap_polymorphic_constant(procedure.arguments[0]);
+        if !first || first.kind != .DECLARATION || !(cast(*Declaration) first).type_inst continue;
+        type_inst := (cast(*Declaration) first).type_inst;
+
+        // Cheap name check before resolving: the parameter type must mention the struct's name.
+        struct_name := ifx struct_type.parent && struct_type.parent.kind == .DECLARATION then (cast(*Declaration) struct_type.parent).name else "";
+        if !struct_name continue;
+        base := type_inst;
+        wants_pointer := false;
+        if base.kind == .UNARY_OPERATION && (cast(*Unary_Operation) base).operation == .POINTER {
+            wants_pointer = true;
+            base = (cast(*Unary_Operation) base).expression;
+        }
+        if !base || base.kind != .IDENTIFIER || (cast(*Identifier) base).name != struct_name continue;
+        if get_node_type(base) != struct_type continue;
+
+        argument := receiver;
+        if wants_pointer && !receiver_is_pointer argument = tprint("*%", receiver);
+        if !wants_pointer && receiver_is_pointer argument = tprint("%.*", receiver);
+        rest := ifx procedure.arguments.count > 1 then ", $0" else "$0";
+
+        edits := NewArray(1, LSP_Text_Edit);
+        edits[0] = .{range = delete_range, newText = ""};
+
+        item: LSP_Completion_Item;
+        item.label = decl.name;
+        item.insertText = tprint("%(%0%)", decl.name, argument, rest);
+        item.insertTextFormat = xx LSP_Completion_Item.Insert_Text_Format.SNIPPET;
+        item.kind = xx LSP_Completion_Item.Kind.Method;
+        item.labelDetails.detail = tprint("(%)", receiver);
+        item.labelDetails.description = "method-style call";
+        item.additionalTextEdits = edits;
+        item.data.file = decl.location.file;
+        item.data.line = decl.location.l0;
+        item.data.column = decl.location.c0;
+        item.data.name = decl.name;
+        array_add(items, item);
+    }
+}
+
 // Whether the value a dot path ends with is a pointer (`e` in `e.`, `a.next` in `a.next.`).
 path_is_pointer :: (path: []*Node) -> bool {
     if path.count == 0 return false;
@@ -315,6 +383,11 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
             kind = xx LSP_Completion_Item.Kind.Operator,
             labelDetails = .{description = "dereference"},
         });
+    }
+
+    // `x.` on a struct value: also offer `foo(x, ...)` for procedures taking that struct first.
+    if type.kind == .STRUCT && path.count > 0 {
+        add_method_style_completions(*extra, request, path[0], cast(*Struct) type, path_is_pointer(path));
     }
 
     return handle_completitions_for_node(request, type, extra);

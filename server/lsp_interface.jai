@@ -632,6 +632,9 @@ LSP_Completion_Item :: struct {
         description: string;
     };
 
+    // Extra edits applied on accept (method-style completion deletes the `x.` receiver).
+    additionalTextEdits: []LSP_Text_Edit;
+
     // Echoed back by the client in completionItem/resolve to find the declaration again.
     data: struct {
         file: string;

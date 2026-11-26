@@ -320,8 +320,9 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 - **3.4 diagnostics while typing**: needs the parser to collect errors instead of logging them,
   so it needs a fork of `jai_parser` or an upstream change.
 - ~~**`using` modifiers**~~ `only`/`except` are done (`apply_using_filter`, `using_hides`); `map` and global-scope `using` remain.
-- **Method-style completion**: after `x.`, offer procedures whose first parameter is `x`'s type
-  (from `todo.md`). Needs a `textEdit` that rewrites `x.foo` into `foo(x, ...)`.
+- ~~**Method-style completion**~~ Done: after `x.` on a struct, procedures whose first parameter
+  is that struct (or a pointer to it) are offered. Accepting inserts `foo(x, …)` and an
+  `additionalTextEdits` entry deletes `x.`, adding `*`/`.*` as needed. Capped at 50 items.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
 - **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)
