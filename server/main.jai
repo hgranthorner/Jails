@@ -570,6 +570,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_references(body);
 
+        case "textDocument/documentHighlight";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Document_Highlight,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/documentHighlight message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_document_highlight(body);
+
         case;
             if is_request(request) {
                 lsp_respond_error(request.id, .METHOD_NOT_FOUND, tprint("Unsupported method '%'", request.method));

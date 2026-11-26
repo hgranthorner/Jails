@@ -34,7 +34,7 @@ main :: () {
     other := make_player(name = "x", hea/*|named_arg*/lth = 5);
     total := other.health;
     for i: 0..10 {
-        total += i;
+        to/*|compound*/tal += i;
     }
 
     rect := Rect.{w/*|lit_member*/ = 2, h = 3};

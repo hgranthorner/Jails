@@ -502,6 +502,7 @@ LSP_Result_Initialize :: struct {
         definitionProvider := true;
         hoverProvider := true;
         referencesProvider := true;
+        documentHighlightProvider := true;
 
         signatureHelpProvider: struct {
             triggerCharacters   := string.["("];

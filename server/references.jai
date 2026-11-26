@@ -14,6 +14,7 @@ LSP_Request_Message_References :: struct {
 Reference :: struct {
     location: Node.Location;
     is_declaration: bool;
+    is_write: bool; // Declaration or left side of an assignment.
 }
 
 handle_references :: (request: LSP_Request_Message_References) {
@@ -83,7 +84,7 @@ find_references :: (decl: *Declaration, files: []*Program_File) -> []Reference {
     references: [..]Reference;
 
     if is_in(decl.location.file, files) {
-        array_add(*references, .{ location = declaration_name_location(decl), is_declaration = true });
+        array_add(*references, .{ location = declaration_name_location(decl), is_declaration = true, is_write = true });
     }
 
     for file: files {
@@ -96,7 +97,7 @@ find_references :: (decl: *Declaration, files: []*Program_File) -> []Reference {
             targets := resolve_identifier(ident);
             for targets {
                 if !same_declaration(it, decl) continue;
-                add_unique(*references, .{ location = ident.location });
+                add_unique(*references, .{ location = ident.location, is_write = is_assignment_target(ident) });
                 break;
             }
         }
@@ -114,6 +115,85 @@ same_declaration :: (a: *Node, b: *Node) -> bool {
         && a.location.file == b.location.file
         && a.location.l0 == b.location.l0
         && a.location.c0 == b.location.c0;
+}
+
+LSP_Request_Message_Document_Highlight :: struct {
+    using request: LSP_Request_Message;
+    params: LSP_Text_Document_Position;
+}
+
+LSP_Document_Highlight :: struct {
+    range: LSP_Range;
+    kind: s32; // 1 = Text, 2 = Read, 3 = Write
+}
+
+handle_document_highlight :: (request: LSP_Request_Message_Document_Highlight) {
+    push_allocator(temp);
+
+    file_path := normalize_path(request.params.textDocument.uri);
+    file := get_file(file_path);
+    if !file {
+        lsp_respond(request.id, null);
+        return;
+    }
+
+    target := resolve_symbol_at(file, request.params.position);
+    if !target || target.kind != .DECLARATION {
+        lsp_respond(request.id, null);
+        return;
+    }
+
+    files: [1]*Program_File;
+    files[0] = file;
+    references := find_references(cast(*Declaration) target, files);
+
+    highlights := NewArray(references.count, LSP_Document_Highlight);
+    for references {
+        highlights[it_index].range = lsp_range_from_node(it.location.file, it.location.l0, it.location.c0, it.location.l1, it.location.c1);
+        highlights[it_index].kind = xx ifx it.is_write then 3 else 2;
+    }
+
+    lsp_respond(request.id, highlights);
+}
+
+// `x = ...`, `x += ...`, `a.b.x = ...`.
+is_assignment_target :: (ident: *Identifier) -> bool {
+    node: *Node = ident;
+
+    // Climb out of member accesses where we're the accessed member: `a.b.x`.
+    while node.parent && node.parent.kind == .BINARY_OPERATION {
+        op := cast(*Binary_Operation) node.parent;
+        if op.operation != .DOT || op.right != node break;
+        node = op;
+    }
+
+    if !node.parent || node.parent.kind != .BINARY_OPERATION return false;
+    op := cast(*Binary_Operation) node.parent;
+    return op.left == node && is_assignment_operator(op.operation);
+}
+
+// Not using jai_parser's convert_operator_to_level: its empty `case`s don't fall through, so it
+// only reports one of the assignment operators.
+is_assignment_operator :: (operation: _Operator) -> bool {
+    if operation == {
+        case .ASSIGN;                          return true;
+        case .BITWISE_AND_ASSIGNMENT;          return true;
+        case .BITWISE_XOR_ASSIGNMENT;          return true;
+        case .PIPE_EQUAL;                      return true;
+        case .PLUS_EQUAL;                      return true;
+        case .MINUS_EQUAL;                     return true;
+        case .MOD_EQUAL;                       return true;
+        case .DIV_EQUAL;                       return true;
+        case .TIMES_EQUAL;                     return true;
+        case .LOGICAL_AND_ASSIGNMENT;          return true;
+        case .LOGICAL_OR_ASSIGNMENT;           return true;
+        case .LEFT_SHIFT_ASSIGNMENT;           return true;
+        case .RIGHT_SHIFT_ASSIGNMENT;          return true;
+        case .UNSIGNED_RIGHT_SHIFT_ASSIGNMENT; return true;
+        case .UNSIGNED_LEFT_SHIFT_ASSIGNMENT;  return true;
+        case .ARRAY_SUBSCRIPT_ASSIGNMENT;      return true;
+    }
+    return false;
 }
 
 #scope_file

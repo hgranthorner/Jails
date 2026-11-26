@@ -130,9 +130,14 @@ values get a fresh synthesized `Declaration` on every lookup. Measured on Jails 
 `server` (112 refs) in ~4ms, `get_node_type` (21 refs) in ~12ms. Not yet found: inferred enum
 values in typed declarations and `case` (same resolver gap as go to definition).
 
-### [ ] 1.4 Document highlight (`textDocument/documentHighlight`)
+### [x] 1.4 Document highlight (`textDocument/documentHighlight`)
 References restricted to the current file. Mark the declaration as `Write` (kind 3), others
 `Read` (kind 2). Small step once 1.3 exists.
+
+Landed in `references.jai`. Assignment targets (`x = `, `x += `, `a.b.x = `) are also `Write`.
+Found an upstream jai_parser bug: `convert_operator_to_level` has empty `case`s that don't fall
+through in Jai, so only `<<<=` gets assignment precedence. We use our own
+`is_assignment_operator`. Worth reporting upstream.
 
 ### [ ] 1.5 Rename (`textDocument/prepareRename`, `textDocument/rename`)
 - `prepareRename`: return the identifier range, or an error if the symbol is outside the
