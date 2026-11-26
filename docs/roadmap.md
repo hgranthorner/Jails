@@ -252,7 +252,8 @@ it from here. Revisit if/when we fork it or upstream accepts a change.
   `jails.json` option `inlay_hints.parameter_names`).
 - Only compute for the requested range.
 
-Landed type hints in `server/inlay_hints.jai`. Parameter-name hints are not done. Added
+Landed in `server/inlay_hints.jai`: type hints, plus parameter-name hints for literal
+arguments behind `inlay_hints_parameter_names` in `jails.json`. Ambiguous overloads are skipped. Added
 `inferred_type_name` (in `hover.jai`), because `get_path_type` returns null for members of
 builtin type (`other.health` with `health: int`). It's shared with hover.
 

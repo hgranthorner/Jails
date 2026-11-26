@@ -48,7 +48,46 @@ handle_inlay_hint :: (request: LSP_Request_Message_Inlay_Hint) {
         array_add(*hints, hint);
     }
 
+    if server.user_options.inlay_hints_parameter_names {
+        add_parameter_name_hints(file, first_line, last_line, *hints);
+    }
+
     lsp_respond(request.id, hints);
+}
+
+// `make_player("bob", 50)` -> `make_player(name: "bob", health: 50)` for literal arguments.
+add_parameter_name_hints :: (file: *Program_File, first_line: int, last_line: int, hints: *[..]LSP_Inlay_Hint) {
+    for node: file.nodes {
+        if node.kind != .PROCEDURE_CALL continue;
+        if node.location.l0 > last_line || node.location.l1 < first_line continue;
+
+        call := cast(*Procedure_Call) node;
+        if !call.procedure || call.procedure.kind != .IDENTIFIER || call.arguments.count == 0 continue;
+
+        targets := resolve_identifier(cast(*Identifier) call.procedure);
+        if targets.count != 1 || targets[0].kind != .DECLARATION continue; // Skip ambiguous overloads.
+        decl := cast(*Declaration) targets[0];
+        if !decl.expression || decl.expression.kind != .PROCEDURE continue;
+        procedure := cast(*Procedure) decl.expression;
+
+        for arg, index: call.arguments {
+            if index >= procedure.arguments.count break;
+            if arg.kind != .LITERAL continue; // Named (`x = 1`) and non-literal arguments speak for themselves.
+            if arg.location.l0 < first_line || arg.location.l0 > last_line continue;
+
+            parameter := unwrap_polymorphic_constant(procedure.arguments[index]);
+            if !parameter || parameter.kind != .DECLARATION continue;
+            name := (cast(*Declaration) parameter).name;
+            if !name continue;
+
+            hint: LSP_Inlay_Hint;
+            hint.position = lsp_position_from_node(file.path, arg.location.l0, arg.location.c0);
+            hint.label = tprint("%:", name);
+            hint.kind = 2;
+            hint.paddingRight = true;
+            array_add(hints, hint);
+        }
+    }
 }
 
 #scope_file

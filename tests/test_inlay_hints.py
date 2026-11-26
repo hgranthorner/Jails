@@ -51,3 +51,33 @@ def inlay_hints_respect_the_requested_range(s):
 def inlay_hint_positions_after_non_ascii(s):
     got = hints(s)
     assert ('s := "日本😀"; t', ": string", 1) in got, got
+
+
+def enable_parameter_hints(s):
+    import json, os
+    path = os.path.join(s.fixture.root, "jails.json")
+    with open(path) as f:
+        config = json.load(f)
+    config["inlay_hints_parameter_names"] = True
+    with open(path, "w") as f:
+        json.dump(config, f)
+    s.client.notify("workspace/didChangeConfiguration", {"settings": {}})
+
+
+@test("basic")
+def parameter_name_hints_are_off_by_default(s):
+    assert all(kind == 1 for _, _, kind in hints(s)), hints(s)
+
+
+@test("basic", fresh=True)
+def parameter_name_hints_for_literal_arguments(s):
+    enable_parameter_hints(s)
+    got = [(before, label) for before, label, kind in hints(s) if kind == 2]
+    # make_player("bob", 50): both literal.
+    assert ('player := make_player(', "name:") in got, got
+    assert ('player := make_player("bob",', "health:") in got, got
+    # Named arguments and non-literal arguments get no hint; ambiguous overloads are skipped.
+    assert not any("other := make_player(" in before for before, _ in got), got
+    assert not any(before.endswith("area(") for before, _ in got), got
+    # describe(1) resolves to one overload -> hinted; describe(rect.w) is ambiguous.
+    assert any(before.endswith("descr" "ibe(") and label == "x:" for before, label in got), got

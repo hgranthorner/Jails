@@ -12,7 +12,7 @@ Jails is an experimental language server for the Jai programming language.
 - Selection range (expand/shrink selection)
 - Clickable `#import` / `#load` links
 - Semantic highlighting (types, procedures, parameters, members, enum values, modules)
-- Inlay hints with inferred types for `x := ...`
+- Inlay hints with inferred types for `x := ...` (and optional parameter names)
 - Call hierarchy (incoming / outgoing calls)
 - Quick fix: add the missing `#import` for an undeclared identifier
 - Picks up file changes made outside the editor and reloads `jails.json` when it changes
@@ -72,6 +72,7 @@ You can create a config file `jails.json` inside your project root to specify:
 - `intermediate_path` - path where the compiler will store intermediate files (like added strings etc) while running trough Jails diagnostics (error reporting). Usually you can leave this empty and it will default to the compiler default `.build`.
 - `auto_insert_parentheses` - whether to insert parentheses after procedure autocompletion.
 - `use_symbols_from_local_modules` - whether to use symbols from local modules in workspace symbol search.
+- `inlay_hints_parameter_names` - show parameter names before literal arguments in calls (off by default).
 
 ```json
 {
@@ -85,7 +86,8 @@ You can create a config file `jails.json` inside your project root to specify:
     "build_root": "build.jai",
     "intermediate_path": ".build",
     "auto_insert_parentheses": true,
-    "use_symbols_from_local_modules": true
+    "use_symbols_from_local_modules": true,
+    "inlay_hints_parameter_names": false
 }
 ```
 
