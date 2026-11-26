@@ -308,6 +308,20 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
   hints keep pointers (`*Entity`) via `pointer_depth`.
 - [x] Hover on loop variables (`it`, `for name: names`) shows the element type.
 
+## Performance and memory pass
+
+- [x] Compact JSON (`lsp_send`): responses were pretty-printed, 1.3-2.8x larger.
+- [x] Completion lists over 500 candidates are filtered on the server by the typed word (prefix,
+  then fuzzy) and sent as `isIncomplete`. In this repo: 13k items / 5.8MB -> <=500 / ~150KB.
+- [x] Leaks: compiler output per diagnostics run, `parse_file` path per keystroke,
+  memory-file keys, module index strings.
+- [x] Static `#if` over `OS`/`CPU` (`is_statically_active`): imports/loads in branches that can't
+  be taken on this platform aren't parsed or linked. Jails' startup RSS went 295MB -> 237MB, and
+  `Windows` declarations no longer show up on macOS. Imports are now parsed after their file
+  (`pending_parses`), once enclosing `#if`s are complete.
+- [ ] Lexer memory (upstream, see `docs/upstream_issues.md`): ~55-75 bytes retained per source
+  byte. This is the bulk of the remaining memory.
+
 ## Next candidates
 
 Phases 0–4 are done except 3.4. Possible next steps, roughly by value:

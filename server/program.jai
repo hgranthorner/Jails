@@ -3,11 +3,15 @@ Module_Import :: struct {
     root: string;
     target: *Program_File;
     is_using: bool;
+    node: *Node;
+    active := true; // False inside a `#if` branch that can't be taken (e.g. `#if OS == .WINDOWS` on macOS).
 }
 
 Resolved_Load :: struct {
     resolved_path: string;
     target: *Program_File;
+    node: *Node;
+    active := true;
 }
 
 Program_File :: struct {
@@ -177,6 +181,7 @@ parse_file :: (input_path: string, force := false) {
     }
 
     path_without_filename := trim_right(path_strip_filename(file.path), "/");
+    pending: [..]Pending_Parse;
 
     {
         _pool := pool_alloc(*file.ast_pool);
@@ -198,6 +203,16 @@ parse_file :: (input_path: string, force := false) {
         file.comments = parser.lexer.comments;
         file.content = copy_string(content);
         file.line_starts = compute_line_starts(file.content);
+        pending = parser.user_data.pending_parses;
+    }
+
+    // Now that the whole file is parsed, skip imports/loads in `#if` branches that can't be
+    // taken on this platform, and parse the rest.
+    for * file.imports if it.node && !is_statically_active(it.node) it.active = false;
+    for * file.loads   if it.node && !is_statically_active(it.node) it.active = false;
+    for pending {
+        if !is_statically_active(it.node) continue;
+        parse_file(it.path);
     }
 
     if content_from_file free(content);
@@ -219,10 +234,10 @@ parse_file :: (input_path: string, force := false) {
 resolve_file_graph :: () {
     for file: server.files {
         for *imp: file.imports {
-            imp.target = get_file(imp.root);
+            imp.target = ifx imp.active then get_file(imp.root) else null;
         }
         for *load: file.loads {
-            load.target = get_file(load.resolved_path);
+            load.target = ifx load.active then get_file(load.resolved_path) else null;
         }
     }
 }
@@ -270,6 +285,13 @@ Node_Visit_Data :: struct {
     global_members: [..]*Node;
     allocator: Allocator;
     path_without_filename: string;
+    // Imports/loads to parse once this file is done (so enclosing `#if`s are complete).
+    pending_parses: [..]Pending_Parse;
+}
+
+Pending_Parse :: struct {
+    path: string;
+    node: *Node;
 }
 
 node_visit :: (node: *Node, data: Node_Visit_Data) {
@@ -318,12 +340,13 @@ node_visit :: (node: *Node, data: Node_Visit_Data) {
         module_import.root = path;
         module_import.module = _import.module;
         module_import.is_using = wrapped_in_bare_using;
+        module_import.node = _import;
 
         if !wrapped_in_decl {
             array_add(*data.file.imports, module_import);
         }
 
-        parse_file(path); // @TODO: Run this in another thread?
+        array_add(*data.pending_parses, .{path, _import});
     }
 
     if node.kind == .USING {
@@ -339,6 +362,7 @@ node_visit :: (node: *Node, data: Node_Visit_Data) {
                 module_import.root = path;
                 module_import.module = _import.module;
                 module_import.is_using = true;
+                module_import.node = _import;
 
                 array_add(*data.file.imports, module_import);
             }
@@ -349,8 +373,8 @@ node_visit :: (node: *Node, data: Node_Visit_Data) {
         _load := cast(*Directive_Load) node;
 
         load_relative_path := normalize_path(join(data.path_without_filename, _load.file, separator="/"));
-        array_add(*data.file.loads, Resolved_Load.{ resolved_path=load_relative_path });
-        parse_file(load_relative_path); // @TODO: Run this in another thread?
+        array_add(*data.file.loads, Resolved_Load.{ resolved_path=load_relative_path, node=_load });
+        array_add(*data.pending_parses, .{load_relative_path, _load});
     }
 
     if !node.parent {
@@ -2104,4 +2128,96 @@ get_context_struct :: () -> *Struct {
     context_struct.block = *context_block;
     context_block.parent = *context_struct;
     return ifx context_members.count > 0 then *context_struct else null;
+}
+
+// --- Static `#if` conditions ------------------------------------------------------------------
+
+Static_Truth :: enum u8 { UNKNOWN; FALSE; TRUE; }
+
+SERVER_OS  :: #run tprint("%", OS);
+SERVER_CPU :: #run tprint("%", CPU);
+
+// Whether `node` can be reached given the `#if`s around it. Only conditions over OS/CPU are
+// evaluated (assuming the target is the machine Jails runs on); anything else counts as active.
+is_statically_active :: (node: *Node) -> bool {
+    child := node;
+    current := node.parent;
+    depth := 0;
+    while current && depth < 256 {
+        if current.kind == .IF {
+            _if := cast(*If) current;
+            if _if.compile_time && child != _if.condition {
+                truth := evaluate_static_condition(_if.condition);
+                if child == _if._then && truth == .FALSE return false;
+                if child == _if._else && truth == .TRUE return false;
+            }
+        }
+        child = current;
+        current = current.parent;
+        depth += 1;
+    }
+    return true;
+}
+
+evaluate_static_condition :: (node: *Node) -> Static_Truth {
+    if !node return .UNKNOWN;
+
+    if node.kind == {
+        case .BINARY_OPERATION;
+            op := cast(*Binary_Operation) node;
+            if op.operation == {
+                case .LOGICAL_AND;
+                    a := evaluate_static_condition(op.left);
+                    b := evaluate_static_condition(op.right);
+                    if a == .FALSE || b == .FALSE return .FALSE;
+                    if a == .TRUE && b == .TRUE return .TRUE;
+                    return .UNKNOWN;
+                case .LOGICAL_OR;
+                    a := evaluate_static_condition(op.left);
+                    b := evaluate_static_condition(op.right);
+                    if a == .TRUE || b == .TRUE return .TRUE;
+                    if a == .FALSE && b == .FALSE return .FALSE;
+                    return .UNKNOWN;
+                case .IS_EQUAL; #through;
+                case .IS_NOT_EQUAL;
+                    actual := platform_value(op.left);
+                    expected := enum_literal_name(op.right);
+                    if !actual || !expected {
+                        actual = platform_value(op.right);
+                        expected = enum_literal_name(op.left);
+                    }
+                    if !actual || !expected return .UNKNOWN;
+                    equal := actual == expected;
+                    if op.operation == .IS_NOT_EQUAL equal = !equal;
+                    return ifx equal then .TRUE else .FALSE;
+            }
+
+        case .UNARY_OPERATION;
+            op := cast(*Unary_Operation) node;
+            if op.operation == .NEGATE {
+                inner := evaluate_static_condition(op.expression);
+                if inner == .TRUE return .FALSE;
+                if inner == .FALSE return .TRUE;
+            }
+    }
+
+    return .UNKNOWN;
+}
+
+#scope_file
+
+platform_value :: (node: *Node) -> string {
+    if !node || node.kind != .IDENTIFIER return "";
+    name := (cast(*Identifier) node).name;
+    if name == "OS" return SERVER_OS;
+    if name == "CPU" return SERVER_CPU;
+    return "";
+}
+
+// `.WINDOWS` -> "WINDOWS"
+enum_literal_name :: (node: *Node) -> string {
+    if !node || node.kind != .UNARY_OPERATION return "";
+    op := cast(*Unary_Operation) node;
+    if op.operation != .DOT || !op.expression || op.expression.kind != .IDENTIFIER return "";
+    return (cast(*Identifier) op.expression).name;
 }
