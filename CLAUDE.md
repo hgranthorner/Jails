@@ -33,6 +33,9 @@ jai build.jai - -vscode       # build + launch VS Code with the dev extension (m
   Jai projects in `tests/fixtures/<name>/`. Mark cursor positions with `/*|name*/` and get them
   with `s.at("main.jai", "name")`. Tests that edit documents (`s.edit`) need `fresh=True`.
   Assert on the text a returned range covers (`s.text_at(rel, range)`), not raw line numbers.
+- Smoke test on a real project: `python3 tests/smoke.py <dir>` opens every `.jai` file and fires
+  every request type at random positions, then reports crashes, error logs and slow requests.
+  Point it at a copy: the diagnostics build runs the project's build program.
 - The server talks JSON-RPC on stdin/stdout. To poke it by hand, pipe `Content-Length`-framed
   messages into `bin/jails`.
 
