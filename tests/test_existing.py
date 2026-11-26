@@ -336,3 +336,13 @@ def did_open_uses_editor_text_over_disk(s):
     s.open("shapes.jai")
     names = [x["name"] for x in s.request("workspace/symbol", {"query": "unsaved_procedure"})]
     assert names == ["unsaved_procedure"], names
+
+
+@test("basic")
+def completion_includes_builtin_procedures_and_keywords(s):
+    items = {i["label"]: i for i in s.request("textDocument/completion", s.at("main.jai", "local"))}
+    for name in ("size_of", "type_of", "type_info", "cast"):
+        assert name in items, name
+        assert items[name]["insertText"] == name + "($0)" and items[name]["insertTextFormat"] == 2
+    for kw in ("while", "defer", "xx", "ifx", "null", "true"):
+        assert kw in items, kw

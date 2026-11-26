@@ -265,13 +265,14 @@ Landed in `resolve_procedure_call`: each overload is scored by how many leading 
 match. A unique best is returned alone, otherwise all tied overloads are returned. Hover lists
 every candidate signature. References count an ambiguous call as a use of each candidate.
 
-### [ ] 4.3 Completion polish
+### [x] 4.3 Completion polish
 - [x] Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and
   `documentation` (doc comments, reusing hover's comment lookup). Items carry `data`
   {file, line, column} of the declaration; resolve reuses `hover_code`/`doc_comment_for`.
 - [x] Revive the commented-out named-argument completion in `completition.jai`. Offers
   `name = ` for parameters the call hasn't named yet, listed before the regular completions.
-- Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`.
+- [x] Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`, plus
+  missing keywords (`while`, `defer`, `xx`, `ifx`, `null`, …).
 
 ### [x] 4.4 Code actions (`textDocument/codeAction`)
 Start with one quick fix: for a compiler "undeclared identifier" diagnostic, search known

@@ -438,6 +438,20 @@ add_basic_keywords :: (completions: *[..]LSP_Completion_Item) {
     array_add(completions, .{label="enum", insertText="enum", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
     array_add(completions, .{label="enum_flags", insertText="enum_flags", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
 
+    // Keywords and builtins that were missing.
+    for string.["while", "defer", "xx", "ifx", "union", "push_context", "it", "it_index", "null", "true", "false", "void", "Type", "Code", "no_inline", "operator", "interface"] {
+        array_add(completions, .{label=it, insertText=it, kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
+    }
+    for string.["size_of", "type_of", "type_info", "initializer_of", "is_constant", "cast", "align_of"] {
+        array_add(completions, .{
+            label=it,
+            insertText=tprint("%($0)", it),
+            insertTextFormat=xx LSP_Completion_Item.Insert_Text_Format.SNIPPET,
+            kind=cast(u8) LSP_Completion_Item.Kind.Function,
+            labelDetails=.{description="builtin"},
+        });
+    }
+
     array_add(completions, .{label="return", insertText="return", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
     array_add(completions, .{label="break", insertText="break", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
     array_add(completions, .{label="case", insertText="case", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
