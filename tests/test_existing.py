@@ -355,3 +355,13 @@ def completion_includes_builtin_procedures_and_keywords(s):
 @test("basic")
 def completion_inside_typed_struct_literal(s):
     assert labels(s.request("textDocument/completion", s.at("main.jai", "lit_member"))) == ["w", "h"]
+
+
+@test("basic", fresh=True)
+def emptied_document_uses_editor_text_not_disk(s):
+    d = s.open("shapes.jai")
+    lines = d.text.split("\n")
+    s.edit("shapes.jai", {"line": 0, "character": 0}, {"line": len(lines) - 1, "character": len(lines[-1])}, "")
+    assert s.doc("shapes.jai").text == ""
+    names = [x["name"] for x in s.request("workspace/symbol", {"query": "area"})]
+    assert "area" not in names, names  # The disk copy still defines it; the editor's doesn't.

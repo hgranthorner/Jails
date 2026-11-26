@@ -71,7 +71,8 @@ handle_did_change_watched_files :: (notification: LSP_Did_Change_Watched_Files) 
         if !ends_with(path, ".jai") continue;
 
         // Open documents are owned by the editor (didChange); ignore disk changes for them.
-        if get_memory_file(path).count > 0 continue;
+        _, is_open := get_memory_file(path);
+        if is_open continue;
 
         file := get_file(path);
         if !file continue; // Not part of the program (yet); it's picked up when something loads it.

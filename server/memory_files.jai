@@ -70,16 +70,18 @@ remove_memory_file :: (file_path: string) {
     free(stored_key);
 }
 
-get_memory_file :: (name: string) -> []u8 {
+// The editor's text for an open document. `is_open` distinguishes an open, empty document from
+// one that isn't open.
+get_memory_file :: (name: string) -> content: []u8, is_open: bool {
     lock(*server.memory_files_lock);
     defer unlock(*server.memory_files_lock);
 
     ok, content := table_find(*server.memory_files, name);
     if !ok {
-        return .[];
+        return .[], false;
     }
 
-    return content;
+    return content, true;
 }
 
 #scope_file

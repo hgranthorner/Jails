@@ -156,10 +156,11 @@ parse_file :: (input_path: string, force := false) {
 
     // log("Parse file: %", path);
 
-    content := cast(string) get_memory_file(path);
+    memory_content, is_open := get_memory_file(path);
+    content := cast(string) memory_content;
     content_from_file: bool;
 
-    if content.count == 0 {
+    if !is_open {
         exists: bool;
 
         content, exists = read_entire_file(path, log_errors=false);
