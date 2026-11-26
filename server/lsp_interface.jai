@@ -498,6 +498,7 @@ LSP_Result_Initialize :: struct {
         definitionProvider := true;
         typeDefinitionProvider := true;
         foldingRangeProvider := true;
+        selectionRangeProvider := true;
         hoverProvider := true;
         referencesProvider := true;
         documentHighlightProvider := true;

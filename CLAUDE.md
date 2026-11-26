@@ -57,6 +57,7 @@ server/
   rename.jai          prepareRename / rename
   type_definition.jai textDocument/typeDefinition
   folding.jai         textDocument/foldingRange
+  selection_range.jai textDocument/selectionRange
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics

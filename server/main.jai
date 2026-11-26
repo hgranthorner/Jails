@@ -467,6 +467,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_folding_range(body);
 
+        case "textDocument/selectionRange";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Selection_Range,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/selectionRange message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_selection_range(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -730,6 +740,7 @@ main :: () {
 #load "rename.jai";
 #load "type_definition.jai";
 #load "folding.jai";
+#load "selection_range.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

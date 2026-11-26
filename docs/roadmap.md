@@ -172,7 +172,7 @@ Client capability struct already exists (`LSP_Folding_Range_Client_Capabilities`
 Landed in `server/folding.jai`. Built with jaison's generic `JSON_Value` so `kind` can be omitted
 for code (a null pointer would serialize as `"kind": null`).
 
-### [ ] 2.2 Selection range (`textDocument/selectionRange`)
+### [x] 2.2 Selection range (`textDocument/selectionRange`)
 Struct already exists (`LSP_Selection_Range_Client_Capabilities`). For each position, node at
 location → chain of `parent` ranges, deduplicating identical ranges.
 

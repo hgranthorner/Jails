@@ -9,6 +9,7 @@ Jails is an experimental language server for the Jai programming language.
 - Rename (project symbols only)
 - Go to type definition
 - Folding ranges (blocks, comments, imports)
+- Selection range (expand/shrink selection)
 - Autocomplete for available symbols (types, procedures etc)
 - Signature help for procedure calls
 - Error reporting from the compiler
