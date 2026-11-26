@@ -25,6 +25,9 @@ make_/*|hover_decl_name*/player :: (name: string, health := 100) -> Player {
 
 main :: () {
     player := make_player(/*|sig_first*/"bob", /*|sig_second*/50);
+    pointer: *Player = *player;
+    roster: [..]Player;
+    print("% % %\n", poin/*|td_pointer*/ter, ros/*|td_array*/ter, player.co/*|td_member*/lor);
     player.color = .GR/*|enum_assign*/EEN;
     favorite: Col/*|hover_enum*/or = .BL/*|enum_decl*/UE;
     if favorite == {

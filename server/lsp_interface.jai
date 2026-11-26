@@ -496,6 +496,7 @@ LSP_Result_Initialize :: struct {
         workspaceSymbolProvider := true;
 
         definitionProvider := true;
+        typeDefinitionProvider := true;
         hoverProvider := true;
         referencesProvider := true;
         documentHighlightProvider := true;

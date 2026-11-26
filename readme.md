@@ -7,6 +7,7 @@ Jails is an experimental language server for the Jai programming language.
 - Find references
 - Document highlight (read/write occurrences of the symbol under the cursor)
 - Rename (project symbols only)
+- Go to type definition
 - Autocomplete for available symbols (types, procedures etc)
 - Signature help for procedure calls
 - Error reporting from the compiler

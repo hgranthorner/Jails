@@ -151,9 +151,12 @@ non-serializable `LSP_Workspace_Edit`/`LSP_Text_Document_Edit` structs in `lsp_i
 `tests/test_rename.py` applies the edits and compiles the renamed fixture (`--slow`). Only as
 good as find references: a use the resolver misses keeps the old name.
 
-### [ ] 1.6 Go to type definition (`textDocument/typeDefinition`)
+### [x] 1.6 Go to type definition (`textDocument/typeDefinition`)
 Resolve the identifier, run `get_node_type`, unwrap pointers/arrays (`unwrap_pointer`), jump
 to the declaration of the resulting struct/enum/union.
+
+Landed in `server/type_definition.jai` (`type_declaration_of`). Enum members don't jump to their
+enum yet: unvalued members are synthesized declarations with no parent.
 
 ---
 

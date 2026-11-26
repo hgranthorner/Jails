@@ -447,6 +447,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_goto(body);
 
+        case "textDocument/typeDefinition";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Definition,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/typeDefinition message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_type_definition(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -707,6 +717,7 @@ main :: () {
 #load "hover.jai";
 #load "references.jai";
 #load "rename.jai";
+#load "type_definition.jai";
 #load "symbols.jai";
 #load "utils.jai";
 
