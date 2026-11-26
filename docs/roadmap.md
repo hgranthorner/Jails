@@ -308,6 +308,27 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
   hints keep pointers (`*Entity`) via `pointer_depth`.
 - [x] Hover on loop variables (`it`, `for name: names`) shows the element type.
 
+## Next candidates
+
+Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
+
+- **Report upstream bugs** (we can't push to the submodules):
+  - `jai_parser`: `convert_operator_to_level` uses empty `case`s that don't fall through, so
+    every assignment operator except `<<<=` gets level 0.
+  - `jaison`: `\uD83D\uDE00` surrogate pairs decode to CESU-8 instead of one UTF-8 character
+    (we repair it in `repair_surrogate_pairs`).
+- **3.4 diagnostics while typing**: needs the parser to collect errors instead of logging them,
+  so it needs a fork of `jai_parser` or an upstream change.
+- **`using` modifiers** (`except`, `only`, `map`) and global-scope `using` (from `todo.md`).
+- **Method-style completion**: after `x.`, offer procedures whose first parameter is `x`'s type
+  (from `todo.md`). Needs a `textEdit` that rewrites `x.foo` into `foo(x, ...)`.
+- **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
+  recompute them with `pointer_depth`. Completion can't offer `.*` on pointers yet.
+- **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)
+  costs ~1–2s while those modules are parsed for the first time. Edits after that take
+  5–50ms. `get_file_links` is still a per-candidate graph search, which could become a single
+  traversal if projects get bigger.
+
 ## Out of scope for now
 - **Formatting** — needs a real Jai formatter; not something to bolt on here.
 - **Code lens, type hierarchy, pull diagnostics, multi-root workspaces** — revisit after Phase 4.

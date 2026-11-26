@@ -68,7 +68,7 @@ server/
   document_link.jai   textDocument/documentLink
   semantic_tokens.jai textDocument/semanticTokens/full
   watched_files.jai   didChangeWatchedFiles, config reload, client/registerCapability
-  inlay_hints.jai     textDocument/inlayHint (inferred types)
+  inlay_hints.jai     textDocument/inlayHint (inferred types, optional parameter names)
   call_hierarchy.jai  prepareCallHierarchy, incoming/outgoing calls
   code_action.jai     quick fix: add missing #import (lazy module export index)
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
@@ -76,7 +76,8 @@ server/
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
 modules/              git submodules: jai_parser, jaison (JSON), unicode_utils
 vscode_extension/     thin VS Code client (TypeScript)
-docs/roadmap.md       feature plan
+docs/roadmap.md       feature plan (all phases done; see "Next candidates")
+tests/                harness (lsp.py), runner (run.py), smoke.py, fixtures/
 todo.md               older language-support todo list
 ```
 
@@ -94,8 +95,11 @@ todo.md               older language-support todo list
   `analysis_pool` (reset on re-analysis). Request handlers should `push_allocator(temp)` and
   never keep pointers into temp past the request. Don't store AST pointers across a re-parse
   of that file.
-- **Re-parse**: `didChange` updates the memory file, then `parse_file(path, true)` +
+- **Re-parse**: `didOpen`/`didChange` update the memory file, then `parse_file(path, true)` +
   `analyze_files()`. Dependents of a changed file are queued for re-analysis automatically.
+  Name lookup order is deterministic: enclosing scopes first, then linked files (the file
+  itself, then loads, then imports, sorted by path). `context` resolves to a synthesized struct
+  (`get_context_struct`).
 - **Diagnostics** run on a separate thread (`diagnostics.jai`). Anything shared with it needs
   the existing locks. `lsp_send` is already guarded by `stdout_lock`. Config fields
   (`roots`, `build_root`, `local_modules`, ...) are written under `server.config_lock`, and the
