@@ -86,6 +86,17 @@ decode_url :: (url: string) -> string {
     return out_url;
 }
 
+// `build.jai` / `first.jai` at the project root that runs a metaprogram (#run).
+find_build_file :: (root: string) -> string {
+    for string.["build.jai", "first.jai"] {
+        content, ok := read_entire_file(tprint("%/%", root, it), log_errors=false);
+        if !ok continue;
+        defer free(content);
+        if contains(content, "#run") return it;
+    }
+    return "";
+}
+
 find_entry_file :: (root: string) -> string {
 
     contains_main_procedure :: (file: string) -> bool {
@@ -135,15 +146,21 @@ find_entry_file :: (root: string) -> string {
         visit_files(root, true, *scan, visit, visit_files=true, visit_directories=true);
     }
 
+    relative :: (file: string, root: string) -> string {
+        result := replace(file, root, "");
+        while begins_with(result, "/") result = slice(result, 1, result.count - 1);
+        return result;
+    }
+
     for file: scan.candidates {
         if contains(file, "main.jai") && contains_main_procedure(file) {
-            return replace(file, root, "");
+            return relative(file, root);
         }
     }
 
     for file: scan.candidates {
         if contains_main_procedure(file) {
-            return replace(file, root, "");
+            return relative(file, root);
         }
     }
 
@@ -272,13 +289,19 @@ load_project :: () {
 
         load_config_file();
 
+        entry := "";
+        if server.build_root.count == 0 || server.roots.count == 0 entry = find_entry_file(server.project_root);
+
+        // Projects with a build program are compiled through it (`jai build.jai`).
         if server.build_root.count == 0 {
-            server.build_root = find_entry_file(server.project_root);
+            server.build_root = find_build_file(server.project_root);
+            if server.build_root.count == 0 server.build_root = entry;
         }
 
         if server.roots.count == 0 {
-            roots := NewArray(1, string);
-            roots[0] = ifx server.build_root.count > 0 then server.build_root else find_entry_file(server.project_root);
+            roots: [..]string;
+            if entry.count > 0 array_add(*roots, entry);
+            if server.build_root.count > 0 array_add_if_unique(*roots, server.build_root);
             server.roots = roots;
         }
 
