@@ -292,6 +292,22 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
 
 ---
 
+## Resolver fixes found along the way
+
+- [x] **Non-deterministic name lookup.** `linked_files` was built by iterating the `server.files`
+  hash table, so when a name had several declarations (e.g. a local `identity` and Math's), the
+  pick depended on hash order. That changes with the project path. Linked files are now sorted
+  (the file itself, then loads, then imports, by path).
+- [x] **Locals didn't shadow globals.** Enclosing-scope declarations were appended after globals,
+  and most callers take `decls[0]`. Locals now come first, and resolution returns only the
+  nearest local.
+- [x] **`skip_using` leak.** `add_decls_from_using` returned early without restoring the global,
+  so after one failed `using` lookup that `using` was ignored for the rest of the session.
+- [x] **Polymorphic return types.** `New(Entity)` (`($T: Type) -> *T`) and `identity(e)`
+  (`(x: $T) -> T`) now resolve to the bound type (`substitute_type_parameter`). Hover and inlay
+  hints keep pointers (`*Entity`) via `pointer_depth`.
+- [x] Hover on loop variables (`it`, `for name: names`) shows the element type.
+
 ## Out of scope for now
 - **Formatting** — needs a real Jai formatter; not something to bolt on here.
 - **Code lens, type hierarchy, pull diagnostics, multi-root workspaces** — revisit after Phase 4.

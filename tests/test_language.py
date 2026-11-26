@@ -1,0 +1,85 @@
+"""Language understanding: polymorphic returns, pointers, shadowing, loops, using modules."""
+
+import subprocess
+
+import lsp
+from run import test
+
+
+def hover_code(s, marker):
+    r = s.request("textDocument/hover", s.at("main.jai", marker))
+    assert r, "no hover at %s" % marker
+    return r["contents"]["value"].split("```jai\n", 1)[1].split("\n```", 1)[0]
+
+
+def definition_text(s, marker):
+    defs = s.definitions(s.at("main.jai", marker))
+    assert len(defs) == 1, (marker, defs)
+    rel, rng = defs[0]
+    return rel, s.text_at(rel, rng) if not rel.startswith("..") else None
+
+
+@test("language", slow=True)
+def language_fixture_compiles(s):
+    r = subprocess.run(["jai", "main.jai"], cwd=s.fixture.root, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@test("language")
+def member_of_pointer_returned_by_polymorphic_new(s):
+    # e := New(Entity) has type *Entity; New :: ($T: Type) -> *T.
+    assert definition_text(s, "ptr_member") == ("main.jai", "hp: int;")
+
+
+@test("language")
+def member_of_value_returned_by_generic_procedure(s):
+    # same := identity(e) with identity :: (x: $T) -> T.
+    assert definition_text(s, "generic_member") == ("main.jai", "name: string;")
+
+
+@test("language")
+def inferred_types_keep_pointers(s):
+    d = s.open("main.jai")
+    result = s.request("textDocument/inlayHint", {"textDocument": {"uri": d.uri},
+        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 10_000, "character": 0}}})
+    got = {d.line(h["position"]["line"]).strip().split(" :=")[0]: h["label"] for h in result}
+    assert got.get("e") == ": *Entity", got
+    assert got.get("same") == ": *Entity", got
+    assert got.get("z") == ": string", got
+    assert got.get("y") == ": int", got
+
+
+@test("language")
+def locals_shadow_globals(s):
+    assert definition_text(s, "shadowed") == ("main.jai", "count := 3;")
+
+
+@test("language")
+def compound_declaration_members_resolve(s):
+    assert definition_text(s, "compound_use")[0] == "main.jai"
+    assert hover_code(s, "compound_use") == "a: int"
+
+
+@test("language")
+def using_imported_module_resolves_members(s):
+    rel, _ = definition_text(s, "using_module")
+    assert rel.endswith("modules/Math/module.jai"), rel
+    assert hover_code(s, "using_module").startswith("make_vector2 :: (")
+
+
+@test("language")
+def hover_loop_variables_shows_element_type(s):
+    assert hover_code(s, "loop_var") == "name: string"
+    assert hover_code(s, "loop_it") == "it: string"
+    assert hover_code(s, "loop_ptr") == "it: *Entity"
+
+
+@test("language")
+def resolution_is_deterministic_across_runs(s):
+    # Name lookups used to depend on hash-table order of files (which varies with the temp path).
+    for _ in range(3):
+        other = lsp.Session("language")
+        try:
+            assert definition_text(other, "generic_member") == ("main.jai", "name: string;")
+        finally:
+            other.close()

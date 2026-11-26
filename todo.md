@@ -4,7 +4,7 @@
 - [ ] support for context
 - [ ] goto and autocomplete for struct literals
 - [ ] improve context based autocomplete
-- [ ] polymorphic types
+- [-] polymorphic types (return types bound by `$T: Type` / `x: $T` arguments are resolved)
 - [ ] ...
 
 ## 0.2.0
@@ -32,7 +32,7 @@
 - [ ] Make root detection more robust - it should work quite well even without `jails.json` and it also should work with multiple entry points.
 - [x] Implement basic procedure overload resolution
 - [ ] Autocomplete deref on pointer (`entity.*`)
-- [ ] Support for compound declaration (`x,y,z: float;`)
+- [x] Support for compound declaration (`x,y,z: float;`)
 - [x] Autocomplete buildin procedures (`size_of`, `type_of` ...)
 - [ ] Mason registry (nvim)
 - [ ] Implement "fake" methods completions for types that are taken as the first argument of some procedures

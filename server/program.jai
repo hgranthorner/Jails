@@ -491,6 +491,27 @@ get_file_links :: (file: *Program_File) -> [..]Linked_File {
         array_add(*linked_files, .{ file=it, from_import=from_import });
     }
 
+    // server.files is a hash table, so its order varies between runs (paths differ). Sort so that
+    // name lookups are deterministic: the file itself, then loaded files, then imports, by path.
+    rank :: (file: *Program_File, link: Linked_File) -> int {
+        if link.file == file return 0;
+        if !link.from_import return 1;
+        return 2;
+    }
+    for i: 1..linked_files.count-1 { // Insertion sort; stable and the list is small.
+        j := i;
+        while j > 0 {
+            a := linked_files[j - 1];
+            b := linked_files[j];
+            ra := rank(file, a);
+            rb := rank(file, b);
+            if ra < rb || (ra == rb && compare(a.file.path, b.file.path) <= 0) break;
+            linked_files[j - 1] = b;
+            linked_files[j] = a;
+            j -= 1;
+        }
+    }
+
     return linked_files;
 }
 
@@ -560,13 +581,12 @@ add_decls_from_using :: (decls: *[..]*Declaration, _using: *Using, name: string)
 
     copied_using := skip_using;
     skip_using = _using;
+    defer skip_using = copied_using; // Restore on every path, or later lookups skip this using.
 
     used_type := get_node_type(_using.expression);
     if !used_type return;
 
     add_all_fields_of(decls, used_type, name);
-
-    skip_using = copied_using;
 }
 
 get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *Node.Location, name := "") {
@@ -760,6 +780,11 @@ get_declarations_from_parent :: (decls: *[..]*Declaration, node: *Node, from_loc
 get_declarations :: (file: *Program_File, from_node: *Node = null, from_loc: *Node.Location = null, name := "", only_loaded := false) -> []*Declaration {
     decls: [..]*Declaration;
 
+    // Enclosing scopes first: locals shadow globals, and callers usually take decls[0].
+    if from_node {
+        get_declarations_from_parent(*decls, from_node, from_loc, name, false);
+    }
+
     // Globals in all linked files (loaded or imported)
     if file {
         for linked_file: file.linked_files {
@@ -818,13 +843,6 @@ get_declarations :: (file: *Program_File, from_node: *Node = null, from_loc: *No
         }
     }
 
-    // Scopes, Procedures ... (parents)
-    // if from_block {
-
-    if from_node {
-        get_declarations_from_parent(*decls, from_node, from_loc, name, false);
-    }
-    // }
 
     // @TODO: Maybe deduplicate stuff here? (global stuff vs local shadowing etc)
 
@@ -1055,6 +1073,7 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
     if !enter_resolve() return null;
 
     current_node: *Node = root;
+    call_for_return: *Procedure_Call; // The call whose callee we're resolving (for polymorphic returns).
 
     level: int;
     while true {
@@ -1188,6 +1207,7 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
         if current_node.kind == .PROCEDURE_CALL {
             proc_call := cast(*Procedure_Call) current_node;
             current_node = proc_call.procedure;
+            call_for_return = proc_call;
             continue;
         }
 
@@ -1199,7 +1219,19 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
             }
 
             if proc.returns.count > 0 {
-                current_node = proc.returns[0].expression;
+                return_type := proc.returns[0].expression;
+
+                // `New :: ($T: Type) -> *T` called as `New(Entity)`: T is Entity.
+                if call_for_return {
+                    substituted := substitute_type_parameter(proc, call_for_return, return_type);
+                    call_for_return = null;
+                    if substituted {
+                        current_node = substituted;
+                        continue;
+                    }
+                }
+
+                current_node = return_type;
                 continue;
             }
         }
@@ -1253,6 +1285,53 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
     }
 
     return null;
+}
+
+// If `return_type` (ignoring pointers) names a polymorphic parameter of `procedure`, return what
+// it is bound to by `call`:
+//   `($T: Type) -> *T`  called with `(Entity)` -> the `Entity` argument;
+//   `(x: $T) -> T`      called with `(value)`  -> the type of `value`.
+substitute_type_parameter :: (procedure: *Procedure, call: *Procedure_Call, return_type: *Node) -> *Node {
+    argument, is_type_argument := bound_type_argument(procedure, call, return_type);
+    if !argument return null;
+    if is_type_argument return argument;
+    return get_node_type(argument);
+}
+
+// The call argument a polymorphic return type is bound to, and whether that argument *is* the
+// type (`$T: Type`) rather than a value of that type (`x: $T`).
+bound_type_argument :: (procedure: *Procedure, call: *Procedure_Call, return_type: *Node) -> argument: *Node, is_type_argument: bool {
+    base := return_type;
+    while base && base.kind == .UNARY_OPERATION && (cast(*Unary_Operation) base).operation == .POINTER {
+        base = (cast(*Unary_Operation) base).expression;
+    }
+    if !base || base.kind != .IDENTIFIER return null, false;
+    name := (cast(*Identifier) base).name;
+
+    for arg, index: procedure.arguments {
+        if index >= call.arguments.count break;
+
+        // `$T: Type`
+        if arg.kind == .POLYMORPHIC_CONSTANT {
+            inner := unwrap_polymorphic_constant(arg);
+            if inner && inner.kind == .DECLARATION && (cast(*Declaration) inner).name == name {
+                return call.arguments[index], true;
+            }
+        }
+
+        // `x: $T` (the parser may put the `$` on the argument or on its type).
+        decl := cast(*Declaration) unwrap_polymorphic_constant(arg);
+        if !decl || decl.kind != .DECLARATION || !decl.type_inst continue;
+
+        type_inst := decl.type_inst;
+        type_is_polymorphic := arg.kind == .POLYMORPHIC_CONSTANT || type_inst.kind == .POLYMORPHIC_CONSTANT;
+        type_param := unwrap_polymorphic_constant(type_inst);
+        if type_is_polymorphic && type_param && type_param.kind == .IDENTIFIER && (cast(*Identifier) type_param).name == name {
+            return call.arguments[index], false;
+        }
+    }
+
+    return null, false;
 }
 
 unwrap_polymorphic_constant :: (node: *Node) -> *Node {

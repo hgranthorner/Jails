@@ -109,6 +109,11 @@ resolve_identifier :: (ident: *Identifier) -> []*Node {
     if handled_call return overloads;
 
     decls := get_identifier_decls(ident);
+
+    // Enclosing scopes come first; a local (or loop variable, which has no parent) shadows
+    // every global of the same name.
+    if decls.count > 1 && (!decls[0].parent || is_local_declaration(decls[0])) return single(decls[0]);
+
     nodes := NewArray(decls.count, *Node);
     for decls nodes[it_index] = it;
     return nodes;

@@ -64,7 +64,17 @@ inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
     type := get_node_type(decl);
     if type {
         name := type_to_string(type);
-        if name.count > 0 return name;
+        if name.count > 0 {
+            // get_node_type drops pointers; put them back for display.
+            depth := pointer_depth(decl.expression);
+            if depth > 0 && type.kind != .UNARY_OPERATION {
+                builder: String_Builder;
+                for 1..depth append(*builder, "*");
+                append(*builder, name);
+                return builder_to_string(*builder);
+            }
+            return name;
+        }
     }
 
     // get_path_type gives up on members of builtin type (`other.health` where health: int), so
@@ -85,6 +95,50 @@ inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
     if member.type_inst return type_to_string(member.type_inst);
     if member.expression && !member.const return inferred_type_name(member, depth + 1);
     return "";
+}
+
+// Number of `*` in the type of a value expression (get_node_type unwraps pointers).
+pointer_depth :: (expression: *Node, depth := 0) -> int {
+    if !expression || depth > 16 return 0;
+
+    leading_pointers :: (type: *Node) -> int, *Node {
+        count := 0;
+        while type && type.kind == .UNARY_OPERATION && (cast(*Unary_Operation) type).operation == .POINTER {
+            count += 1;
+            type = (cast(*Unary_Operation) type).expression;
+        }
+        return count, type;
+    }
+
+    if expression.kind == {
+        case .UNARY_OPERATION;
+            op := cast(*Unary_Operation) expression;
+            if op.operation == .POINTER return 1 + pointer_depth(op.expression, depth + 1); // `*x`
+            if op.operation == .POINTER_DEREFERENCE return max(pointer_depth(op.expression, depth + 1) - 1, 0);
+
+        case .IDENTIFIER;
+            decls := get_identifier_decls(cast(*Identifier) expression);
+            if decls.count == 0 return 0;
+            if decls[0].type_inst return leading_pointers(decls[0].type_inst);
+            if !decls[0].const return pointer_depth(decls[0].expression, depth + 1);
+
+        case .PROCEDURE_CALL;
+            call := cast(*Procedure_Call) expression;
+            if !call.procedure return 0;
+            procedure := get_node_type(call.procedure, stop_at_procedure=true);
+            if !procedure || procedure.kind != .PROCEDURE || (cast(*Procedure) procedure).returns.count == 0 return 0;
+
+            return_type := (cast(*Procedure) procedure).returns[0].expression;
+            count := leading_pointers(return_type);
+            argument, is_type_argument := bound_type_argument(cast(*Procedure) procedure, call, return_type);
+            if argument {
+                if is_type_argument count += leading_pointers(argument);
+                else count += pointer_depth(argument, depth + 1);
+            }
+            return count;
+    }
+
+    return 0;
 }
 
 // Display name of a resolved type ("" if it can't be named).
@@ -135,6 +189,13 @@ hover_code :: (target: *Node) -> string {
             text := trim_code(location_source_text(location));
             if text.count > 0 return text;
         }
+    }
+
+    // Synthesized declarations (loop variables `it`, `name` in `for name: names`) have a type but
+    // no source of their own.
+    if !decl.parent && decl.type_inst {
+        type_name := type_to_string(decl.type_inst);
+        if type_name.count > 0 && type_name != "---" return tprint("%: %", decl.name, type_name);
     }
 
     // `x := expr`: show the inferred type.
