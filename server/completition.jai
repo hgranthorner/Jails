@@ -199,7 +199,9 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
 
     // Local modules
     for local_module: server.local_modules {
-        local_modules_dir := tprint("%/%", server.project_root, local_module);
+        local_modules_dir := ifx is_absolute_path(local_module) then local_module else tprint("%/%", server.project_root, local_module);
+        is_dir, ok := is_directory(local_modules_dir);
+        if !is_dir || !ok continue; // e.g. the default "modules" folder doesn't exist
         visit_files(local_modules_dir, false, *completions, visit_modules, true, true);
     }
 

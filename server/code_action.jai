@@ -144,6 +144,8 @@ build_module_index :: () {
     }
 
     for root: roots {
+        is_dir, ok := is_directory(root);
+        if !is_dir || !ok continue;
         scan := Scan.{root = normalize_path(root,, temp)};
         visit_files(root, true, *scan, (info: *File_Visit_Info, scan: *Scan) {
             if !ends_with(info.full_name, ".jai") return;

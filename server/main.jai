@@ -227,7 +227,7 @@ Config_File :: struct {
 load_config_file :: () {
     config_path := join(server.project_root, "/jails.json");
     if !file_exists(config_path) {
-        log_error("Failed to find 'jails.json' in your project root. Tried: %", config_path);
+        log("No jails.json in the project root (%), using defaults.", config_path);
         return;
     }
     log("Attempting to load config file: %", config_path);
