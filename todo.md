@@ -31,7 +31,7 @@
     - [ ] Modules (`using Math :: #import "Math";`)
 - [x] Make root detection more robust - it should work quite well even without `jails.json` and it also should work with multiple entry points. (Entry file + `build.jai`/`first.jai` as roots; the build program is the build root.)
 - [x] Implement basic procedure overload resolution
-- [ ] Autocomplete deref on pointer (`entity.*`)
+- [x] Autocomplete deref on pointer (`entity.*`)
 - [x] Support for compound declaration (`x,y,z: float;`)
 - [x] Autocomplete buildin procedures (`size_of`, `type_of` ...)
 - [ ] Mason registry (nvim)

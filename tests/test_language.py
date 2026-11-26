@@ -97,7 +97,7 @@ def untyped_struct_literal_members_resolve_from_context(s):
 def untyped_struct_literal_members_complete(s):
     for marker in ("lit_decl", "lit_assign", "lit_arg", "lit_return"):
         labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", marker))]
-        assert labels == ["name", "hp"], (marker, labels)
+        assert labels == ["name", "hp", "next"], (marker, labels)
 
 
 @test("language")
@@ -116,3 +116,11 @@ def context_includes_add_context_members(s):
     rel, _ = definition_text(s, "ctx_added")
     assert rel.endswith("modules/Basic/Print.jai"), rel
     assert hover_code(s, "ctx_added") == "print_style: Print_Style"
+
+
+@test("language")
+def dereference_is_offered_after_pointer_dot(s):
+    for marker in ("ptr_member", "ptr_nested", "generic_member"):
+        items = s.request("textDocument/completion", s.at("main.jai", marker))
+        assert items[0]["label"] == "*" and items[0]["labelDetails"]["description"] == "dereference", (marker, items[:2])
+        assert [i["label"] for i in items[1:]] == ["name", "hp", "next"], marker

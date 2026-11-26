@@ -4,6 +4,7 @@ using M :: #import "Math";
 Entity :: struct {
     name: string;
     hp: int;
+    next: *Entity;
 }
 
 identity :: (x: $T) -> T { return x; }
@@ -25,6 +26,8 @@ main :: () {
     e := New(Entity);
     e.hp = 3;
     y := e.h/*|ptr_member*/p;
+    nested := e.next.n/*|ptr_nested*/ame;
+    print("%\n", nested);
     same := identity(e);
     z := same.na/*|generic_member*/me;
 

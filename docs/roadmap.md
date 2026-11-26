@@ -323,7 +323,7 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 - **Method-style completion**: after `x.`, offer procedures whose first parameter is `x`'s type
   (from `todo.md`). Needs a `textEdit` that rewrites `x.foo` into `foo(x, ...)`.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
-  recompute them with `pointer_depth`. Completion can't offer `.*` on pointers yet.
+  recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
 - **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)
   costs ~1–2s while those modules are parsed for the first time. Edits after that take
   5–50ms. `get_file_links` is still a per-candidate graph search, which could become a single

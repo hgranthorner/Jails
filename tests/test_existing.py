@@ -264,6 +264,10 @@ def diagnostics_are_cleared_after_fix(s):
 @test("broken", slow=True, window_capabilities={"workDoneProgress": True}, auto_respond=True)
 def diagnostics_report_progress(s):
     wait_diagnostics(s, predicate=lambda diags: len(diags) == 1)
+    # `end` is sent after the diagnostics are published.
+    end = s.client.wait_for_notification(
+        lambda n: n.get("method") == "$/progress" and n["params"]["value"]["kind"] == "end", timeout=10)
+    s.client.notifications.append(end)
     creates = [r for r in s.client.server_requests if r["method"] == "window/workDoneProgress/create"]
     assert len(creates) == 1, creates
     token = creates[0]["params"]["token"]

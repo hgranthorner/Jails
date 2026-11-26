@@ -210,6 +210,23 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
     lsp_respond(request.id, completions);
 }
 
+// Whether the value a dot path ends with is a pointer (`e` in `e.`, `a.next` in `a.next.`).
+path_is_pointer :: (path: []*Node) -> bool {
+    if path.count == 0 return false;
+    if path.count == 1 return pointer_depth(path[0]) > 0;
+
+    last := path[path.count - 1];
+    if last.kind != .IDENTIFIER return false;
+    parent_type := get_path_type(array_view(path, 0, path.count - 1));
+    if !parent_type return false;
+    member := get_member_in(parent_type, cast(*Identifier) last);
+    if !member return false;
+    if member.type_inst {
+        return member.type_inst.kind == .UNARY_OPERATION && (cast(*Unary_Operation) member.type_inst).operation == .POINTER;
+    }
+    return member.expression && pointer_depth(member.expression) > 0;
+}
+
 // Member names inside `.{na|}` / `Foo.{na| = 1}`.
 handle_struct_literal_completions :: (request: LSP_Request_Message_Completion, cursor_node: *Node) -> bool {
     node := cursor_node;
@@ -289,7 +306,18 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
         return true;
     }
 
-    return handle_completitions_for_node(request, type);
+    // `ptr.` -> also offer `*` (dereference: `ptr.*`).
+    extra: [..]LSP_Completion_Item;
+    if path_is_pointer(path) {
+        array_add(*extra, .{
+            label = "*",
+            insertText = "*",
+            kind = xx LSP_Completion_Item.Kind.Operator,
+            labelDetails = .{description = "dereference"},
+        });
+    }
+
+    return handle_completitions_for_node(request, type, extra);
 }
 
 handle_types_in_declaration :: (request: LSP_Request_Message_Completion, cursor_node: *Node) -> bool {
@@ -352,7 +380,7 @@ handle_assignment_completitions :: (request: LSP_Request_Message_Completion, cur
     return handle_completitions_for_node(request, left_type);
 }
 
-handle_completitions_for_node :: (request: LSP_Request_Message_Completion, node: *Node) -> bool {
+handle_completitions_for_node :: (request: LSP_Request_Message_Completion, node: *Node, extra: []LSP_Completion_Item = .[]) -> bool {
     decls: [..]*Declaration;
     defer array_free(decls);
 
@@ -403,7 +431,7 @@ handle_completitions_for_node :: (request: LSP_Request_Message_Completion, node:
                 case "string";
                     internal_string_struct := get_internal_string_struct();
                     if internal_string_struct {
-                        return handle_completitions_for_node(request, internal_string_struct);
+                        return handle_completitions_for_node(request, internal_string_struct, extra);
                     }
             }
 
@@ -414,7 +442,7 @@ handle_completitions_for_node :: (request: LSP_Request_Message_Completion, node:
                 case .STRING;
                     internal_string_struct := get_internal_string_struct();
                     if internal_string_struct {
-                        return handle_completitions_for_node(request, internal_string_struct);
+                        return handle_completitions_for_node(request, internal_string_struct, extra);
                     }
 
                 case .ARRAY;
@@ -441,7 +469,7 @@ handle_completitions_for_node :: (request: LSP_Request_Message_Completion, node:
     //     return false;
     // }
 
-    send_completions_decls(request, decls);
+    send_completions_decls(request, decls, extra=extra);
 
     return true;
 }
