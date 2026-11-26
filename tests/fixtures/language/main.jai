@@ -35,6 +35,10 @@ main :: () {
     typed = .{h/*|lit_assign*/p = 5};
     print("% %\n", typed, make_entity());
 
+    allocator := context.allo/*|ctx_member*/cator;
+    style := context.print_st/*|ctx_added*/yle;
+    print("% %\n", allocator, style);
+
     names := string.["a", "b"];
     for name: names { print("%\n", na/*|loop_var*/me); }
     entities: [..]Entity;

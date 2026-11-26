@@ -1,7 +1,7 @@
 # TODO
 
 ## 0.3.0
-- [ ] support for context
+- [x] support for context (Context_Base + every #add_context)
 - [x] goto and autocomplete for struct literals (typed and `.{}` inferred from declaration, assignment, argument, return)
 - [ ] improve context based autocomplete
 - [-] polymorphic types (return types bound by `$T: Type` / `x: $T` arguments are resolved)

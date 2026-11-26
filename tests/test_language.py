@@ -98,3 +98,21 @@ def untyped_struct_literal_members_complete(s):
     for marker in ("lit_decl", "lit_assign", "lit_arg", "lit_return"):
         labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", marker))]
         assert labels == ["name", "hp"], (marker, labels)
+
+
+@test("language")
+def context_members_complete_and_resolve(s):
+    labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "ctx_member"))]
+    for member in ("allocator", "logger", "temporary_storage", "print_style"):
+        assert member in labels, (member, labels)
+    rel, _ = definition_text(s, "ctx_member")
+    assert rel.endswith("modules/Runtime_Support.jai"), rel
+    assert hover_code(s, "ctx_member") == "allocator: Allocator"
+
+
+@test("language")
+def context_includes_add_context_members(s):
+    # #add_context print_style: Print_Style;  (Basic/Print.jai)
+    rel, _ = definition_text(s, "ctx_added")
+    assert rel.endswith("modules/Basic/Print.jai"), rel
+    assert hover_code(s, "ctx_added") == "print_style: Print_Style"

@@ -228,6 +228,7 @@ resolve_file_graph :: () {
 }
 
 analyze_files :: () {
+    context_struct_dirty = true;
     for file: server.files_to_be_analyzed {
         release(*file.analysis_pool);
     }
@@ -1092,7 +1093,22 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
             ident_decls := get_identifier_decls(ident);
 
             if ident_decls.count == 0 {
-                // log("Does not find anything for '%'...", ident.name);
+                // `context` is built in: Context_Base plus every #add_context in the program.
+                if ident.name == "context" {
+                    context_struct := get_context_struct();
+                    if context_struct return context_struct;
+                }
+
+                // Constants declared inside the same struct: `allocator := default_allocator;`
+                // next to `default_allocator :: Allocator.{...}`.
+                struct_block := cast(*Block) get_node_nearest_parent(ident, kind => kind == .BLOCK, limit = 8);
+                if struct_block && struct_block.parent && struct_block.parent.kind == .STRUCT {
+                    sibling := get_block_member(struct_block, ident);
+                    if sibling && cast(*Node) sibling != current_node.parent {
+                        current_node = sibling;
+                        continue;
+                    }
+                }
                 return current_node;
             }
 
@@ -2009,4 +2025,44 @@ compound_declaration_to_declarations :: (decls: *[..]*Declaration, comp_decl: *C
 
         array_add(decls, decl);
     }
+}
+
+// --- The implicit `context` -------------------------------------------------------------------
+
+context_struct_dirty := true;
+context_struct: Struct;
+context_block: Block;
+context_members: [..]*Node;
+
+// A synthesized struct with Context_Base's members and every `#add_context` declaration from
+// the parsed files. Rebuilt lazily after each analysis (it points into file ASTs).
+get_context_struct :: () -> *Struct {
+    if !context_struct_dirty return ifx context_members.count > 0 then *context_struct else null;
+    context_struct_dirty = false;
+
+    context_members.allocator = context.default_allocator;
+    array_reset_keeping_memory(*context_members);
+
+    runtime_support := get_file(normalize_path(tprint("%/modules/Runtime_Support.jai", server.args.jai_path),, temp));
+    if runtime_support {
+        for table_find_multiple(*runtime_support.declarations, "Context_Base",, temp) {
+            if !it.expression || it.expression.kind != .STRUCT continue;
+            base := cast(*Struct) it.expression;
+            if base.block array_add(*context_members, ..base.block.members);
+            break;
+        }
+    }
+
+    for file: server.files {
+        for node: file.nodes {
+            if node.kind != .DIRECTIVE_ADD_CONTEXT continue;
+            expression := (cast(*Directive_Add_Context) node).expression;
+            if expression && expression.kind == .DECLARATION array_add(*context_members, expression);
+        }
+    }
+
+    context_block.members = context_members;
+    context_struct.block = *context_block;
+    context_block.parent = *context_struct;
+    return ifx context_members.count > 0 then *context_struct else null;
 }
