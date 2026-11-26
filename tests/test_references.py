@@ -59,7 +59,13 @@ def references_to_local_stay_in_scope(s):
     helper_line = line_of(s, "main.jai", "helper :: ()")
     assert all(line < helper_line for _, line, _ in found), "leaked into helper(): %s" % found
     assert lines_in(found, "main.jai")[0] == line_of(s, "main.jai", "player := make_player")
-    assert len(found) == 4, found
+    # Every `player` word in main() (before helper), and nothing else.
+    import re
+    text = s.doc("main.jai").text
+    main_start = text.index("main :: ()")
+    expected = sorted(text[:m.start()].count("\n") for m in re.finditer(r"\bplayer\b", text)
+                      if main_start < m.start() < text.index("// Same local name"))
+    assert sorted(line for _, line, _ in found) == expected, (found, expected)
 
 
 @test("basic")
