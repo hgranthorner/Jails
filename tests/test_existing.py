@@ -156,6 +156,25 @@ def completion_of_partially_typed_inferred_enum(s):
         assert got == ["RED", "GREEN", "BLUE"], (marker, got[:8])
 
 
+@test("basic")
+def completion_offers_unnamed_parameters_as_named_arguments(s):
+    items = s.request("textDocument/completion", s.at("main.jai", "named_arg"))
+    named = [i for i in items if i["labelDetails"]["description"] == "named argument"]
+    # `make_player(name = "x", hea|lth = 5)`: `name` is already passed by name.
+    assert [i["label"] for i in named] == ["health ="], named
+    assert named[0]["insertText"] == "health = "
+    assert labels(items)[0] == "health =", "named arguments should come first"
+    assert "player" in labels(items), "regular completions are still offered"
+
+
+@test("basic")
+def completion_resolve_for_named_argument(s):
+    items = s.request("textDocument/completion", s.at("main.jai", "named_arg"))
+    item = next(i for i in items if i["label"] == "health =")
+    r = s.request("completionItem/resolve", item)
+    assert r["detail"] == "health: int", r
+
+
 # --- signature help ------------------------------------------------------------
 
 @test("basic")

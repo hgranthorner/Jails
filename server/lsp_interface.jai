@@ -637,6 +637,7 @@ LSP_Completion_Item :: struct {
         file: string;
         line: s64;
         column: s64; // Byte column of the declaration.
+        name: string;
     };
 
     Insert_Text_Format :: enum u8 {

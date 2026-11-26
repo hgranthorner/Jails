@@ -269,7 +269,8 @@ every candidate signature. References count an ambiguous call as a use of each c
 - [x] Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and
   `documentation` (doc comments, reusing hover's comment lookup). Items carry `data`
   {file, line, column} of the declaration; resolve reuses `hover_code`/`doc_comment_for`.
-- Revive the commented-out named-argument completion in `completition.jai` (`name=$0` snippet).
+- [x] Revive the commented-out named-argument completion in `completition.jai`. Offers
+  `name = ` for parameters the call hasn't named yet, listed before the regular completions.
 - Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`.
 
 ### [x] 4.4 Code actions (`textDocument/codeAction`)

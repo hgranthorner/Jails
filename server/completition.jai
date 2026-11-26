@@ -63,67 +63,80 @@ handle_completitions :: (request: LSP_Request_Message_Completion) {
         if handle_types_in_declaration(request, cursor_node) {
             return;
         }
-
-        // if handle_completitions_procedure_call(request, file, cursor_node, *cursor_location) {
-        //     return;
-        // }
     }
 
     // General
     decls := get_declarations(file, cursor_node, *cursor_location);
-    send_completions_decls(request, decls, should_add_basic_keywords=true);
+    send_completions_decls(request, decls, should_add_basic_keywords=true, extra=named_argument_completions(cursor_node));
 }
 
-// handle_completitions_procedure_call :: (request: LSP_Request_Message_Completion, file: *Program_File, cursor_node: *Node, cursor_location: *Node.Location) -> bool {
-//     proc_call := cast(*Procedure_Call) get_node_nearest_parent(cursor_node, kind => kind == .PROCEDURE_CALL);
-//     if !proc_call {
-//         return false;
-//     }
+// `foo(na|` / `foo(name = ...)`: offer `name = ` for the callee's parameters that the call
+// hasn't named yet.
+named_argument_completions :: (cursor_node: *Node) -> []LSP_Completion_Item {
+    if !cursor_node return .[];
 
-//     if !proc_call.procedure || proc_call.procedure.kind != .IDENTIFIER {
-//         return false;
-//     }
-//     procedure_ident := cast(*Identifier) proc_call.procedure;
+    call: *Procedure_Call;
+    current: *Identifier;
 
-//     decls := get_declarations(file, procedure_ident, cursor_location, procedure_ident.name);
-//     if decls.count == 0 {
-//         return false;
-//     }
+    if cursor_node.kind == .PROCEDURE_CALL {
+        call = cast(*Procedure_Call) cursor_node;
+    } else if cursor_node.kind == .IDENTIFIER && cursor_node.parent {
+        ident := cast(*Identifier) cursor_node;
+        parent := cursor_node.parent;
+        if parent.kind == .PROCEDURE_CALL && (cast(*Procedure_Call) parent).procedure != cursor_node {
+            call = cast(*Procedure_Call) parent;
+            current = ident;
+        } else if parent.kind == .BINARY_OPERATION && parent.parent && parent.parent.kind == .PROCEDURE_CALL {
+            op := cast(*Binary_Operation) parent;
+            if op.operation == .ASSIGN && op.left == cursor_node {
+                call = cast(*Procedure_Call) parent.parent;
+                current = ident;
+            }
+        }
+    }
 
-//     procedure_decl := decls[0];
-//     if !procedure_decl.expression || procedure_decl.expression.kind != .PROCEDURE {
-//         return false;
-//     }
+    if !call || !call.procedure || call.procedure.kind != .IDENTIFIER return .[];
 
-//     procedure := cast(*Procedure) procedure_decl.expression;
+    procedure: *Procedure;
+    for get_identifier_decls(cast(*Identifier) call.procedure) {
+        if it.expression && it.expression.kind == .PROCEDURE {
+            procedure = cast(*Procedure) it.expression;
+            break;
+        }
+    }
+    if !procedure return .[];
 
-//     completions: [..]LSP_Completion_Item;
+    // Parameters already passed by name (other than the one being typed).
+    named: [..]string;
+    for arg: call.arguments {
+        if arg.kind != .BINARY_OPERATION continue;
+        op := cast(*Binary_Operation) arg;
+        if op.operation != .ASSIGN || !op.left || op.left.kind != .IDENTIFIER || op.left == current continue;
+        array_add(*named, (cast(*Identifier) op.left).name);
+    }
 
-//     for arg: procedure.arguments {
-//         if arg.kind != .DECLARATION && arg.kind != .POLYMORPHIC_CONSTANT {
-//             continue;
-//         }
+    items: [..]LSP_Completion_Item;
+    for arg: procedure.arguments {
+        unwrapped := unwrap_polymorphic_constant(arg);
+        if !unwrapped || unwrapped.kind != .DECLARATION continue;
+        decl := cast(*Declaration) unwrapped;
+        if array_find(named, decl.name) continue;
 
-//         unwrapped := unwrap_polymorphic_constant(arg);
-//         if !unwrapped {
-//             continue;
-//         }
+        item: LSP_Completion_Item;
+        item.label = tprint("% =", decl.name);
+        item.insertText = tprint("% = ", decl.name);
+        item.kind = xx LSP_Completion_Item.Kind.Field;
+        item.labelDetails.description = "named argument";
+        item.data.file = decl.location.file;
+        item.data.line = decl.location.l0;
+        item.data.column = decl.location.c0;
+        item.data.name = decl.name;
+        item.data.name = decl.name;
+        array_add(*items, item);
+    }
 
-//         assert(unwrapped.kind == .DECLARATION);
-
-//         decl := cast(*Declaration) unwrapped;
-
-//         array_add(*completions, LSP_Completion_Item.{
-//             label=decl.name,
-//             insertText=tprint("%=$0", decl.name),
-//             kind=xx LSP_Completion_Item.Kind.Property,
-//             insertTextFormat=xx LSP_Completion_Item.Insert_Text_Format.SNIPPET,
-//         });
-//     }
-
-//     lsp_respond(request.id, completions);
-//     return true;
-// }
+    return items;
+}
 
 handle_completitions_load :: (request: LSP_Request_Message_Completion, file: *Program_File, directive_load: *Directive_Load) {
     completions: [..]LSP_Completion_Item;
@@ -496,9 +509,11 @@ add_basic_keywords :: (completions: *[..]LSP_Completion_Item) {
     // array_add(completions, .{label="#symmetric", insertText="#symmetric", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
 }
 
-send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*Declaration, should_add_basic_keywords := false) {
+send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*Declaration, should_add_basic_keywords := false, extra: []LSP_Completion_Item = .[]) {
     completions: [..]LSP_Completion_Item;
     defer array_free(completions);
+
+    array_add(*completions, ..extra);
 
     if should_add_basic_keywords {
         add_basic_keywords(*completions);
@@ -572,7 +587,7 @@ handle_completion_resolve :: (request: LSP_Request_Message_Completion_Resolve) {
     push_allocator(temp);
 
     item := request.params;
-    target := find_declaration_at(item.data.file, item.data.line, item.data.column, item.label);
+    target := find_declaration_at(item.data.file, item.data.line, item.data.column, ifx item.data.name then item.data.name else item.label);
     if target {
         item.detail = hover_code(target);
         item.documentation = doc_comment_for(target);
