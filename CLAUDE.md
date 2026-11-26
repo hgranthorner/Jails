@@ -63,6 +63,7 @@ server/
   semantic_tokens.jai textDocument/semanticTokens/full
   watched_files.jai   didChangeWatchedFiles, config reload, client/registerCapability
   inlay_hints.jai     textDocument/inlayHint (inferred types)
+  call_hierarchy.jai  prepareCallHierarchy, incoming/outgoing calls
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics

@@ -552,6 +552,36 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_inlay_hint(body);
 
+        case "textDocument/prepareCallHierarchy";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Prepare_Call_Hierarchy,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/prepareCallHierarchy message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_prepare_call_hierarchy(body);
+
+        case "callHierarchy/incomingCalls";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Call_Hierarchy_Calls,, temp);
+            if !success {
+                log_error("Unable to parse callHierarchy/incomingCalls message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_incoming_calls(body);
+
+        case "callHierarchy/outgoingCalls";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Call_Hierarchy_Calls,, temp);
+            if !success {
+                log_error("Unable to parse callHierarchy/outgoingCalls message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_outgoing_calls(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -831,6 +861,7 @@ main :: () {
 #load "semantic_tokens.jai";
 #load "watched_files.jai";
 #load "inlay_hints.jai";
+#load "call_hierarchy.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

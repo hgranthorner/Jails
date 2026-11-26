@@ -15,6 +15,7 @@ Reference :: struct {
     location: Node.Location;
     is_declaration: bool;
     is_write: bool; // Declaration or left side of an assignment.
+    ident: *Identifier; // The referencing identifier (null for the declaration itself).
 }
 
 handle_references :: (request: LSP_Request_Message_References) {
@@ -97,7 +98,7 @@ find_references :: (decl: *Declaration, files: []*Program_File) -> []Reference {
             targets := resolve_identifier(ident);
             for targets {
                 if !same_declaration(it, decl) continue;
-                add_unique(*references, .{ location = ident.location, is_write = is_assignment_target(ident) });
+                add_unique(*references, .{ location = ident.location, is_write = is_assignment_target(ident), ident = ident });
                 break;
             }
         }

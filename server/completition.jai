@@ -571,27 +571,3 @@ handle_completion_resolve :: (request: LSP_Request_Message_Completion_Resolve) {
     lsp_respond(request.id, item);
 }
 
-#scope_file
-
-find_declaration_at :: (path: string, line: int, column: int, name: string) -> *Node {
-    if !path return null;
-    file := get_file(path);
-    if !file return null;
-
-    for node: file.nodes {
-        if node.location.l0 != line || node.location.c0 != column continue;
-
-        if node.kind == .DECLARATION && (cast(*Declaration) node).name == name return node;
-
-        // Enum members without a value are plain identifiers in the enum's block.
-        if node.kind == .IDENTIFIER && (cast(*Identifier) node).name == name {
-            ident := cast(*Identifier) node;
-            if ident.parent && ident.parent.kind == .BLOCK {
-                member := get_block_member(cast(*Block) ident.parent, ident);
-                if member return member;
-            }
-        }
-    }
-
-    return null;
-}

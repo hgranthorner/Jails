@@ -274,7 +274,7 @@ Start with one quick fix: for a compiler "undeclared identifier" diagnostic, sea
 modules (`server.files` from the jai install + local modules) for a matching top-level
 declaration and offer `#import "Module";` inserted after the last existing import.
 
-### [ ] 4.5 Call hierarchy
+### [x] 4.5 Call hierarchy
 `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls` (references whose parent is
 a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCalls`
 (`Procedure_Call` nodes within the procedure body).

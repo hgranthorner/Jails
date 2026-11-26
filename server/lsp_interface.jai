@@ -520,6 +520,7 @@ LSP_Result_Initialize :: struct {
         foldingRangeProvider := true;
         selectionRangeProvider := true;
         inlayHintProvider := true;
+        callHierarchyProvider := true;
 
         documentLinkProvider: struct {
             resolveProvider := false;
