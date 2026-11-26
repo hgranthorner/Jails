@@ -1,0 +1,208 @@
+# LSP Feature Roadmap
+
+Plan for filling in the missing LSP functionality, one piece at a time. Each step is
+sized to be a single commit (or a small handful) straight to `main`, and each step must
+leave the server building, the tests passing, and the editor experience no worse than before.
+
+Mark steps `[x]` as they land. If a step turns out to need re-scoping, edit this file in the
+same commit.
+
+## Ground rules for every step
+
+1. Implement the handler in its own file under `server/` (e.g. `server/references.jai`) and
+   `#load` it from `server/main.jai`.
+2. Add the request/response structs to `server/lsp_interface.jai`.
+3. Advertise the capability in `LSP_Result_Initialize` **in the same commit** as the handler.
+   Never advertise a capability that isn't implemented.
+4. Add the `case "..."` to `handle_request` in `server/main.jai`.
+5. Every request **must** get a response, even on failure (`lsp_respond(id, null)` or
+   `lsp_respond_with_error`). Silent `return` leaves the client hanging.
+6. Add at least one test under `tests/` exercising the happy path and one "nothing here" path.
+7. Update the Features list in `readme.md`.
+
+---
+
+## Phase 0 — Foundations
+
+### [ ] 0.1 Test harness
+There are no tests today; every later step depends on this.
+- `tests/run.py`: Python 3, standard library only. Spawns `bin/jails`, speaks JSON-RPC over
+  stdio (`Content-Length` framing), sends `initialize` with `rootUri` pointing at a fixture
+  project, opens files with `didOpen`, issues requests, and compares results.
+- `tests/fixtures/<name>/` small Jai projects (with their own `jails.json` where needed).
+- `tests/cases/*.json` (or Python test functions) describing request + expected result.
+  Positions in fixtures are marked with a `/*|*/`-style cursor marker the harness strips and
+  converts into an LSP position, so tests don't hard-code line/column numbers.
+- Log messages (`window/logMessage`) are collected and printed on failure.
+- Cover the existing features first (definition, completion, signatureHelp, documentSymbol,
+  workspace/symbol) so regressions are caught from now on.
+- Diagnostics tests are optional here (they invoke the real compiler and are slow); gate them
+  behind a flag.
+
+### [ ] 0.2 Protocol robustness
+- Respond with `MethodNotFound` (-32601) to unknown *requests* (have an `id`); ignore unknown
+  *notifications*.
+- Every `json_parse_string` failure path in `handle_request` responds with `InvalidParams`
+  (-32602) instead of silently returning.
+- Handle the `exit` notification (quit; exit code 0 if `shutdown` was received, else 1).
+- Requests received after `shutdown` get `InvalidRequest`.
+- Accept and ignore `$/cancelRequest` and `$/setTrace` (requests are handled synchronously, so
+  there's nothing to cancel yet).
+- Handle `initialized` explicitly (no-op) so it doesn't log as unknown.
+
+### [ ] 0.3 Position encoding audit
+LSP defaults to UTF-16 code-unit columns; `Node.Location` columns come from the lexer (bytes).
+- Confirm what `lsp_location_to_node_location` / `node_location_to_lsp_location` and
+  `apply_change` in `memory_files.jai` assume.
+- Negotiate `positionEncoding: "utf-8"` in `initialize` when the client offers it
+  (`general.positionEncodings`); otherwise convert. Add a fixture with non-ASCII text.
+- This prevents every later range-returning feature from being subtly wrong.
+
+---
+
+## Phase 1 — Hover and references (highest value)
+
+### [ ] 1.1 Hover (`textDocument/hover`)
+`server/hover.jai` is a fully commented-out prototype; `hoverProvider` is commented out.
+- Resolve the identifier under the cursor (reuse the logic from `handle_goto`, including dot
+  paths via `goto_dot_path_member`/`get_dot_path`, enum inferred values, procedure args).
+- Show the declaration's signature using `ast_print` (from `jai_parser/ast_print.jai`) in a
+  ```` ```jai ```` code block (MarkupKind markdown).
+- For `x := expr` show the resolved type from `get_node_type`.
+- Append doc comments: comments in `file.comments` that end on the line(s) directly above the
+  declaration (and trailing same-line comments).
+- Return `range` covering the hovered identifier.
+
+### [ ] 1.2 Shared "symbol at position" helper
+Hover, definition, references, rename and highlight all need "which declaration does the
+cursor refer to". Extract this from `goto.jai` into one function, e.g.
+`resolve_declaration_at(file, position) -> *Declaration, *Node`, and switch goto + hover to it.
+Pure refactor; tests from 0.1 must stay green.
+
+### [ ] 1.3 Find references (`textDocument/references`)
+- Target = `resolve_declaration_at`. If the cursor is on a declaration's name, the target is
+  that declaration.
+- Candidate files: the target's file plus `get_files_that_use` / `get_files_that_load`
+  transitively (for globals), or just the enclosing procedure block (for locals — check with
+  `get_node_nearest_block`).
+- Walk `file.nodes` for `.IDENTIFIER` nodes whose `name` matches (cheap prefilter), resolve each
+  with `get_identifier_decls` / the dot-path resolver, keep those resolving to the target
+  pointer.
+- Honor `context.includeDeclaration`.
+- Restrict to files under `server.project_root` + local modules by default (don't scan the
+  whole standard library).
+- Add a perf sanity test on a larger fixture (e.g. Jails itself); log timing.
+
+### [ ] 1.4 Document highlight (`textDocument/documentHighlight`)
+References restricted to the current file. Mark the declaration as `Write` (kind 3), others
+`Read` (kind 2). Small step once 1.3 exists.
+
+### [ ] 1.5 Rename (`textDocument/prepareRename`, `textDocument/rename`)
+- `prepareRename`: return the identifier range, or an error if the symbol is outside the
+  project (standard library / module files) or not a renameable identifier.
+- `rename`: references (including declaration) → `WorkspaceEdit` with `changes` keyed by URI.
+- Validate the new name is a legal Jai identifier.
+- Refuse (error) when any reference is inside a non-project file.
+
+### [ ] 1.6 Go to type definition (`textDocument/typeDefinition`)
+Resolve the identifier, run `get_node_type`, unwrap pointers/arrays (`unwrap_pointer`), jump
+to the declaration of the resulting struct/enum/union.
+
+---
+
+## Phase 2 — Cheap AST-only features
+
+### [ ] 2.1 Folding ranges (`textDocument/foldingRange`)
+Client capability struct already exists (`LSP_Folding_Range_Client_Capabilities`).
+- Fold every `Block` spanning more than one line (procedures, structs, enums, if/for/while,
+  `#if`, `#run` blocks).
+- Fold consecutive line comments and multi-line block comments (`kind: "comment"`).
+- Fold runs of consecutive `#import`/`#load` lines (`kind: "imports"`).
+
+### [ ] 2.2 Selection range (`textDocument/selectionRange`)
+Struct already exists (`LSP_Selection_Range_Client_Capabilities`). For each position, node at
+location → chain of `parent` ranges, deduplicating identical ranges.
+
+### [ ] 2.3 Document links (`textDocument/documentLink`)
+Make `#import "X"` and `#load "file.jai"` strings clickable, reusing
+`get_module_import_path` and the load resolution from `goto.jai`.
+
+### [ ] 2.4 Semantic tokens (`textDocument/semanticTokens/full`)
+Stub is commented out in the capabilities.
+- Legend: namespace (module alias), type, struct, enum, enumMember, parameter, variable,
+  property, function, macro (`#expand`), keyword; modifiers: declaration, readonly (constants
+  `::`), deprecated, defaultLibrary (from jai install path).
+- Walk identifiers, classify by resolved declaration's expression kind. Identifiers that don't
+  resolve get no token (TextMate fallback).
+- Delta-encoded output; implement `full` only first, `range` later if it's slow.
+
+---
+
+## Phase 3 — Diagnostics quality
+
+### [ ] 3.1 Severity and related information
+`diagnostics.jai:190` hard-codes ERROR.
+- Inspect what `metaprogram/jails_diagnostics.jai` receives from the compiler (`Message_Error`
+  and friends) and forward warnings as WARNING.
+- Forward secondary locations ("...here is the previous declaration") as
+  `relatedInformation`.
+- Clear diagnostics for files that no longer have errors (verify current behavior around
+  `previously_errored_file` handles multiple files).
+
+### [ ] 3.2 Watched files and config reload
+- Register for `workspace/didChangeWatchedFiles` on `**/*.jai` and `jails.json`
+  (dynamic registration via `client/registerCapability` if the client supports it).
+- Re-parse changed `.jai` files not open in the editor (memory files take precedence).
+- On `jails.json` change, reload config (`load_config_file`), re-parse roots.
+- Handle `workspace/didChangeConfiguration` as a trigger for the same reload.
+
+### [ ] 3.3 Progress reporting
+Use `window/workDoneProgress/create` + `$/progress` around the initial parse/analyze in
+`initialize` (or right after) and around each diagnostics build, if the client supports
+`window.workDoneProgress`.
+
+### [-] 3.4 Diagnostics while typing (deferred)
+Syntax errors on `didChange` need the parser in `modules/jai_parser` to collect errors instead
+of calling `log_error`. That submodule is upstream (`SogoCZE/jai_parser`) and we can't push to
+it from here. Revisit if/when we fork it or upstream accepts a change.
+
+---
+
+## Phase 4 — Richer intelligence
+
+### [ ] 4.1 Inlay hints (`textDocument/inlayHint`)
+- Type hints after `name :=` declarations whose type isn't spelled out (use `get_node_type` +
+  `ast_print`; skip when the expression is a literal struct/cast making the type obvious).
+- Parameter-name hints at call sites for literal arguments (optional; off by default via
+  `jails.json` option `inlay_hints.parameter_names`).
+- Only compute for the requested range.
+
+### [ ] 4.2 Multiple definition results / overloads
+When an identifier resolves to several procedure declarations, try
+`get_best_overload_for_procedure_call`; if it can't decide, return all locations
+(array of `Location`) so the editor shows a picker.
+
+### [ ] 4.3 Completion polish
+- Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and
+  `documentation` (doc comments, reusing hover's comment lookup).
+- Revive the commented-out named-argument completion in `completition.jai` (`name=$0` snippet).
+- Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`.
+
+### [ ] 4.4 Code actions (`textDocument/codeAction`)
+Start with one quick fix: for a compiler "undeclared identifier" diagnostic, search known
+modules (`server.files` from the jai install + local modules) for a matching top-level
+declaration and offer `#import "Module";` inserted after the last existing import.
+
+### [ ] 4.5 Call hierarchy
+`textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls` (references whose parent is
+a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCalls`
+(`Procedure_Call` nodes within the procedure body).
+
+---
+
+## Out of scope for now
+- **Formatting** — needs a real Jai formatter; not something to bolt on here.
+- **Code lens, type hierarchy, pull diagnostics, multi-root workspaces** — revisit after Phase 4.
+- **Language gaps from `todo.md`** (polymorphic types, `context`, struct literals, `using` on
+  modules / modifiers, compound declarations) — tracked in `todo.md`; tackle opportunistically
+  when a roadmap step's test exposes one.

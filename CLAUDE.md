@@ -1,0 +1,109 @@
+# Jails — Jai Language Server
+
+Jails is an LSP server for Jai, written in Jai. It parses Jai source with its own parser
+(`modules/jai_parser`) for navigation and completion, and runs the real compiler via a
+metaprogram for diagnostics.
+
+The current work plan is in **`docs/roadmap.md`**. Work through it one step at a time and tick
+off steps as they land.
+
+## Jai toolchain
+
+- The compiler and standard library live at **`$HOME/.local/opt/jai`** (`bin/`, `modules/`,
+  `examples/`, `how_to/`). `jai` is on `PATH`.
+- Read `$HOME/.local/opt/jai/how_to/` and `examples/` for language questions. Read the stdlib
+  source in `$HOME/.local/opt/jai/modules/` (e.g. `Basic`, `String`, `Hash_Table`, `Compiler`)
+  rather than guessing at an API.
+- Jai looks a lot like Odin, but don't assume Odin semantics. Check how-tos or existing code.
+
+## Build and run
+
+```sh
+jai build.jai                 # debug build -> bin/jails (~2s)
+jai build.jai - -release      # optimized build
+jai build.jai - -very-debug   # extra checks
+jai build.jai - -vscode       # build + launch VS Code with the dev extension (macOS/Windows)
+```
+
+- Build after every change. A clean build has no errors. Treat new warnings as failures.
+- Tests: `python3 tests/run.py` (stdlib only, no deps), once roadmap step 0.1 lands. Run them
+  before every commit.
+- The server talks JSON-RPC on stdin/stdout. To poke it by hand, pipe `Content-Length`-framed
+  messages into `bin/jails`.
+
+## Layout
+
+```
+server/
+  main.jai            entry point, Server struct, config loading, handle_request dispatch
+  lsp_interface.jai   LSP message structs, LSP_Result_Initialize (capabilities), lsp_send/
+                      lsp_respond/lsp_respond_with_error, lsp_log
+  rpc.jai             stdin reading / Content-Length framing
+  program.jai         Program_File, parse_file, analyze_files, name/type resolution
+                      (get_declarations, get_identifier_decls, get_node_type, get_dot_path, ...)
+  goto.jai            textDocument/definition
+  completition.jai    textDocument/completion   (sic, the filename is misspelled; leave it)
+  signature_help.jai  textDocument/signatureHelp
+  symbols.jai         documentSymbol, workspace/symbol
+  hover.jai           commented-out hover prototype
+  diagnostics.jai     background thread that runs the compiler, publishDiagnostics
+  memory_files.jai    in-memory contents of open documents (didOpen/didChange)
+metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
+modules/              git submodules: jai_parser, jaison (JSON), unicode_utils
+vscode_extension/     thin VS Code client (TypeScript)
+docs/roadmap.md       feature plan
+todo.md               older language-support todo list
+```
+
+## How it works
+
+- **Request flow**: `main` loop → `read_message_from_stdin` → parse as `LSP_Request_Message`
+  → `handle_request` switches on `method` → re-parses the raw body into the specific struct
+  with `json_parse_string(raw, T,, temp)` → handler calls `lsp_respond(id, result)`.
+  `reset_temporary_storage()` runs after every message.
+- **Files**: `server.files` maps normalized absolute path → `*Program_File`. Each file has
+  `nodes` (flat list of every AST node), `declarations` (name → decl), `comments`,
+  `global_block`, `imports`/`loads`, and `linked_files` (what's visible from it, computed by
+  `analyze_files`).
+- **Memory**: each `Program_File` owns an `ast_pool` (reset on re-parse) and an
+  `analysis_pool` (reset on re-analysis). Request handlers should `push_allocator(temp)` and
+  never keep pointers into temp past the request. Don't store AST pointers across a re-parse
+  of that file.
+- **Re-parse**: `didChange` updates the memory file, then `parse_file(path, true)` +
+  `analyze_files()`. Dependents of a changed file are queued for re-analysis automatically.
+- **Diagnostics** run on a separate thread (`diagnostics.jai`). Anything shared with it needs
+  the existing locks. `lsp_send` is already guarded by `stdout_lock`.
+- **Locations**: `Node.Location` is `{l0, c0, l1, c1, file}`, zero-based. Convert with
+  `lsp_location_to_node_location` / `node_location_to_lsp_location`. Find nodes with
+  `get_node_by_location(file, loc, kind_filter)`.
+- **Printing AST**: `ast_print(*builder, node)` from `jai_parser/ast_print.jai`.
+
+## Rules
+
+- **Never write to stdout** except through `lsp_send`. Stdout is the protocol channel, and a
+  stray `print` corrupts the stream. Use `log` / `log_error`, which become
+  `window/logMessage`.
+- **Every request gets a response**, including on parse failure or "nothing found"
+  (`lsp_respond(id, null)` or `lsp_respond_with_error`). Notifications get none.
+- Advertise a capability in `LSP_Result_Initialize` only in the same change that implements it.
+- Optional LSP fields: use pointer types (null is omitted or serialized as null by jaison).
+  Check how existing structs in `lsp_interface.jai` do it before adding new ones.
+- New features go in their own `server/<feature>.jai`, `#load`ed from `main.jai`. Reuse the
+  resolution helpers in `program.jai` instead of writing new lookups.
+- **Don't modify `modules/*` submodules.** They track upstream repos we can't push to
+  (`jai_parser` is `SogoCZE/jai_parser`). If a feature needs a parser change, stop and raise it
+  with the user.
+- Style: 4-space indent, LF, trailing newline (`.editorconfig`). Match the surrounding code:
+  `snake_case` procs, `Title_Case` types, `LSP_` prefix for protocol structs.
+- Don't bump `VERSION` in `main.jai` unless asked.
+
+## Git workflow
+
+- Commit **directly to `main`**. No branches or PRs.
+- One roadmap step per commit (split big steps into a few coherent commits). Each commit must
+  build and pass the tests.
+- In the same commit: tick the step in `docs/roadmap.md` and update the Features list in
+  `readme.md` when user-visible behavior changes.
+- Commit message: short imperative summary naming the LSP feature, e.g.
+  `Add textDocument/references`.
+- Push only when the user asks.
