@@ -26,8 +26,13 @@ jai build.jai - -vscode       # build + launch VS Code with the dev extension (m
 ```
 
 - Build after every change. A clean build has no errors. Treat new warnings as failures.
-- Tests: `python3 tests/run.py` (stdlib only, no deps), once roadmap step 0.1 lands. Run them
-  before every commit.
+- Tests: `python3 tests/run.py` (builds first, stdlib only, ~10s). Flags: `-k <substr>`,
+  `--slow` (also runs compiler-diagnostics tests), `--no-build`, `-v` (dump server logs).
+  Run `--slow` before every commit.
+- Writing tests: add `@test("<fixture>")` functions to `tests/test_*.py`. Fixtures are small
+  Jai projects in `tests/fixtures/<name>/`. Mark cursor positions with `/*|name*/` and get them
+  with `s.at("main.jai", "name")`. Tests that edit documents (`s.edit`) need `fresh=True`.
+  Assert on the text a returned range covers (`s.text_at(rel, range)`), not raw line numbers.
 - The server talks JSON-RPC on stdin/stdout. To poke it by hand, pipe `Content-Length`-framed
   messages into `bin/jails`.
 

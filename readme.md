@@ -84,3 +84,6 @@ Compile server with `jai build.jai` or compile and run test VSCode with preinsta
 - [Jaison](https://github.com/rluba/jaison)
 - [Jai unicode](https://github.com/rluba/jai-unicode)
 - [Tracy](https://github.com/rluba/jai-tracy) (profiling)
+
+## Tests
+Run `python3 tests/run.py` (Python 3, no dependencies). It builds the server and runs LSP requests against the fixture projects in `tests/fixtures/`. Add `--slow` to include the compiler diagnostics tests.

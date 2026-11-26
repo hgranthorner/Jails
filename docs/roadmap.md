@@ -24,7 +24,7 @@ same commit.
 
 ## Phase 0 — Foundations
 
-### [ ] 0.1 Test harness
+### [x] 0.1 Test harness
 There are no tests today; every later step depends on this.
 - `tests/run.py`: Python 3, standard library only. Spawns `bin/jails`, speaks JSON-RPC over
   stdio (`Content-Length` framing), sends `initialize` with `rootUri` pointing at a fixture
@@ -38,6 +38,17 @@ There are no tests today; every later step depends on this.
   workspace/symbol) so regressions are caught from now on.
 - Diagnostics tests are optional here (they invoke the real compiler and are slow); gate them
   behind a flag.
+
+Landed as `tests/lsp.py` (client, fixtures, `/*|name*/` markers), `tests/run.py` (runner) and
+`tests/test_existing.py`. Fixtures are copied to a temp dir with markers stripped, so disk and
+editor buffer agree. Found while writing it:
+- Inferred-enum completion (`x = .`) only works when nothing is typed after the `.`; with a
+  partial name (`.GR|`) it falls back to the generic list.
+- Go to definition on inferred enum values works in assignments but returns null in typed
+  declarations (`c: Color = .BLUE`) and `case .RED`.
+- `didOpen` doesn't re-parse a file already parsed from disk (non-forced `parse_file`), so an
+  editor buffer that differs from disk at open time is ignored until the first change.
+- A clean build publishes no diagnostics at all (fine for the client, worth knowing in tests).
 
 ### [ ] 0.2 Protocol robustness
 - Respond with `MethodNotFound` (-32601) to unknown *requests* (have an `id`); ignore unknown

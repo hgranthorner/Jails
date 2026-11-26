@@ -23,3 +23,5 @@ bin/
 
 # Notes for future self
 last.md
+# Python
+__pycache__/

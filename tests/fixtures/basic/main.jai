@@ -1,0 +1,46 @@
+#import "Basic";
+Math :: #import "Math";
+#load "shapes.jai";
+
+Color :: enum {
+    RED;
+    GREEN;
+    BLUE;
+}
+
+Player :: struct {
+    name: string;
+    health: int;
+    color: Color;
+    position: Math.Vector2;
+}
+
+// Creates a player with the given name.
+make_player :: (name: string, health := 100) -> Player {
+    p: Player;
+    p.name = name;
+    p.health = health;
+    return p;
+}
+
+main :: () {
+    player := make_player(/*|sig_first*/"bob", /*|sig_second*/50);
+    player.color = .GR/*|enum_assign*/EEN;
+    favorite: Color = .BL/*|enum_decl*/UE;
+    if favorite == {
+        case .RE/*|enum_case*/D; print("red\n");
+    }
+
+    total := 0;
+    for i: 0..10 {
+        total += i;
+    }
+
+    rect := Rect.{w = 2, h = 3};
+    a := area(re/*|use_rect*/ct);
+
+    print("% % %\n", player.hea/*|member*/lth, total, a);
+    print("%\n", Ma/*|module_alias*/th.PI);
+    print("%\n", pla/*|local*/yer);
+    print("%\n", /*|use_area*/area(rect));
+}

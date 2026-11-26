@@ -1,0 +1,174 @@
+"""Regression tests for the features Jails already had before the roadmap."""
+
+from run import test
+
+
+# --- initialize ----------------------------------------------------------------
+
+@test("basic")
+def initialize_advertises_existing_capabilities(s):
+    caps = s.capabilities
+    for key in ("definitionProvider", "completionProvider", "signatureHelpProvider",
+                "documentSymbolProvider", "workspaceSymbolProvider", "textDocumentSync"):
+        assert key in caps, "missing capability %s: %s" % (key, caps)
+
+
+# --- definition ----------------------------------------------------------------
+
+def single_definition(s, marker, rel="main.jai"):
+    defs = s.definitions(s.at(rel, marker))
+    assert len(defs) == 1, "expected one definition for %s, got %s" % (marker, defs)
+    return defs[0]
+
+
+@test("basic")
+def definition_of_procedure_in_loaded_file(s):
+    rel, rng = single_definition(s, "use_area")
+    assert rel == "shapes.jai", rel
+    assert s.text_at(rel, rng).startswith("area ::"), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_local_variable(s):
+    rel, rng = single_definition(s, "local")
+    assert rel == "main.jai"
+    assert s.text_at(rel, rng).startswith("player := make_player"), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_local_used_as_argument(s):
+    rel, rng = single_definition(s, "use_rect")
+    assert s.text_at(rel, rng).startswith("rect := Rect."), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_struct_member(s):
+    rel, rng = single_definition(s, "member")
+    assert s.text_at(rel, rng).startswith("health: int"), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_inferred_enum_value_in_assignment(s):
+    rel, rng = single_definition(s, "enum_assign")
+    assert s.text_at(rel, rng) == "GREEN", s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_of_module_alias(s):
+    rel, rng = single_definition(s, "module_alias")
+    assert s.text_at(rel, rng).startswith('Math :: #import "Math"'), s.text_at(rel, rng)
+
+
+@test("basic")
+def definition_in_unknown_file_returns_null(s):
+    r = s.request("textDocument/definition", {
+        "textDocument": {"uri": "file:///does/not/exist.jai"},
+        "position": {"line": 0, "character": 0},
+    })
+    assert r is None, r
+
+
+# --- completion ----------------------------------------------------------------
+
+def labels(items):
+    assert isinstance(items, list), items
+    return [c["label"] for c in items]
+
+
+@test("basic")
+def completion_of_struct_members(s):
+    got = labels(s.request("textDocument/completion", s.at("main.jai", "member")))
+    assert got == ["name", "health", "color", "position"], got
+
+
+@test("basic")
+def completion_of_aliased_module_members(s):
+    got = labels(s.request("textDocument/completion", s.at("main.jai", "module_alias")))
+    for want in ("Matrix4", "make_matrix4", "PI"):
+        assert want in got, "%s not in module completions" % want
+
+
+@test("basic")
+def completion_of_locals_and_globals(s):
+    got = labels(s.request("textDocument/completion", s.at("main.jai", "local")))
+    for want in ("player", "total", "rect", "make_player", "area", "Player", "print"):
+        assert want in got, "%s not in completions" % want
+
+
+def completion_after_bare_dot(s, marker):
+    """Delete the identifier after the '.' before `marker`, complete right after the dot."""
+    d = s.open("main.jai")
+    p = d.pos(marker)
+    line = d.line(p["line"])
+    dot = line.rfind(".", 0, p["character"])
+    end = dot + 1
+    while end < len(line) and (line[end].isalnum() or line[end] == "_"):
+        end += 1
+    at = {"line": p["line"], "character": dot + 1}
+    s.edit("main.jai", at, {"line": p["line"], "character": end}, "")
+    return labels(s.request("textDocument/completion", {"textDocument": {"uri": d.uri}, "position": at}))
+
+
+@test("basic", fresh=True)
+def completion_of_inferred_enum_in_assignment(s):
+    assert completion_after_bare_dot(s, "enum_assign") == ["RED", "GREEN", "BLUE"]
+
+
+@test("basic", fresh=True)
+def completion_of_inferred_enum_in_typed_declaration(s):
+    assert completion_after_bare_dot(s, "enum_decl") == ["RED", "GREEN", "BLUE"]
+
+
+@test("basic", fresh=True)
+def completion_of_inferred_enum_in_switch_case(s):
+    assert completion_after_bare_dot(s, "enum_case") == ["RED", "GREEN", "BLUE"]
+
+
+# --- signature help ------------------------------------------------------------
+
+@test("basic")
+def signature_help_reports_active_parameter(s):
+    first = s.request("textDocument/signatureHelp", s.at("main.jai", "sig_first"))
+    second = s.request("textDocument/signatureHelp", s.at("main.jai", "sig_second"))
+    sig = first["signatures"][0]
+    assert sig["label"].startswith("make_player :: (name: string"), sig["label"]
+    assert [p["label"] for p in sig["parameters"]] == ["name: string", "health = 100"]
+    assert first["signatures"][0]["activeParameter"] == 0
+    assert second["signatures"][0]["activeParameter"] == 1
+
+
+# --- symbols -------------------------------------------------------------------
+
+@test("basic")
+def document_symbols_are_hierarchical(s):
+    d = s.open("main.jai")
+    syms = s.request("textDocument/documentSymbol", {"textDocument": {"uri": d.uri}})
+    by_name = {x["name"]: x for x in syms}
+    for want in ("Math", "Color", "Player", "make_player", "main"):
+        assert want in by_name, "%s not in document symbols: %s" % (want, list(by_name))
+    assert [c["name"] for c in by_name["Color"]["children"]] == ["RED", "GREEN", "BLUE"]
+    assert [c["name"] for c in by_name["Player"]["children"]] == ["name", "health", "color", "position"]
+
+
+@test("basic")
+def workspace_symbols_match_substring(s):
+    syms = s.request("workspace/symbol", {"query": "are"})
+    names = [x["name"] for x in syms]
+    assert "area" in names, names
+    area = next(x for x in syms if x["name"] == "area")
+    assert s.fixture.rel(area["location"]["uri"]) == "shapes.jai"
+
+
+# --- diagnostics (runs the real compiler) ---------------------------------------
+
+@test("broken", slow=True)
+def diagnostics_report_compiler_errors(s):
+    note = s.client.wait_for_notification(
+        lambda n: n["method"] == "textDocument/publishDiagnostics", timeout=60)
+    d = s.doc("main.jai")
+    assert s.fixture.rel(note["params"]["uri"]) == "main.jai"
+    diags = note["params"]["diagnostics"]
+    assert len(diags) == 1, diags
+    assert diags[0]["range"] == {"start": d.pos("err_start"), "end": d.pos("err_end")}, diags[0]
+    assert "undeclared_thing" in diags[0]["message"]
+    assert diags[0]["severity"] == 1
