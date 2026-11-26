@@ -162,12 +162,15 @@ enum yet: unvalued members are synthesized declarations with no parent.
 
 ## Phase 2 — Cheap AST-only features
 
-### [ ] 2.1 Folding ranges (`textDocument/foldingRange`)
+### [x] 2.1 Folding ranges (`textDocument/foldingRange`)
 Client capability struct already exists (`LSP_Folding_Range_Client_Capabilities`).
 - Fold every `Block` spanning more than one line (procedures, structs, enums, if/for/while,
   `#if`, `#run` blocks).
 - Fold consecutive line comments and multi-line block comments (`kind: "comment"`).
 - Fold runs of consecutive `#import`/`#load` lines (`kind: "imports"`).
+
+Landed in `server/folding.jai`. Built with jaison's generic `JSON_Value` so `kind` can be omitted
+for code (a null pointer would serialize as `"kind": null`).
 
 ### [ ] 2.2 Selection range (`textDocument/selectionRange`)
 Struct already exists (`LSP_Selection_Range_Client_Capabilities`). For each position, node at

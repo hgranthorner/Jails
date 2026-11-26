@@ -56,6 +56,7 @@ server/
   references.jai      references + documentHighlight (find_references, same_declaration)
   rename.jai          prepareRename / rename
   type_definition.jai textDocument/typeDefinition
+  folding.jai         textDocument/foldingRange
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
@@ -107,8 +108,9 @@ todo.md               older language-support todo list
 - jaison serializes enums **by name**. Any enum that must be a number on the wire (error codes,
   `kind`s, severities) needs to be stored as an integer type in the LSP struct.
 - Advertise a capability in `LSP_Result_Initialize` only in the same change that implements it.
-- Optional LSP fields: use pointer types (null is omitted or serialized as null by jaison).
-  Check how existing structs in `lsp_interface.jai` do it before adding new ones.
+- Optional LSP fields: jaison writes a null pointer as `null`, it never omits fields. Where the
+  spec needs a field left out (e.g. `FoldingRange.kind`), build the response from jaison's
+  generic `JSON_Value`/`JSON_Object` (see `folding.jai`).
 - New features go in their own `server/<feature>.jai`, `#load`ed from `main.jai`. Reuse the
   resolution helpers in `program.jai` instead of writing new lookups.
 - **Don't modify `modules/*` submodules.** They track upstream repos we can't push to
@@ -121,6 +123,8 @@ todo.md               older language-support todo list
 ## Git workflow
 
 - Commit **directly to `main`**. No branches or PRs.
+- Gate commits on the test runner's exit code (`python3 tests/run.py --slow && git commit ...`),
+  never on piped output: `... | tail` swallows the failure.
 - One roadmap step per commit (split big steps into a few coherent commits). Each commit must
   build and pass the tests.
 - In the same commit: tick the step in `docs/roadmap.md` and update the Features list in

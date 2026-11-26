@@ -182,12 +182,6 @@ doc_comment_for :: (target: *Node) -> string {
     return builder_to_string(*builder);
 }
 
-// Line comments include their newline, so they "end" at column 0 of the next line.
-comment_end_line :: (comment: Comment_Token) -> int {
-    if comment.l1 > comment.l0 && comment.c1 == 0 return comment.l1 - 1;
-    return comment.l1;
-}
-
 comment_text :: (comment: Comment_Token) -> string {
     location: Node.Location;
     location.file = comment.file;

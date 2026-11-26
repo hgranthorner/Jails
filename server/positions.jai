@@ -131,3 +131,9 @@ node_location_to_lsp_location :: (location: Node.Location) -> LSP_Location {
     lsp_location.range = lsp_range_from_node(location.file, location.l0, location.c0, location.l1, location.c1);
     return lsp_location;
 }
+
+// Line comments include their newline, so they "end" at column 0 of the next line.
+comment_end_line :: (comment: Comment_Token) -> int {
+    if comment.l1 > comment.l0 && comment.c1 == 0 return comment.l1 - 1;
+    return comment.l1;
+}

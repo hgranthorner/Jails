@@ -457,6 +457,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_type_definition(body);
 
+        case "textDocument/foldingRange";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Folding_Range,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/foldingRange message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_folding_range(body);
+
         case "textDocument/didSave";
             success, body := json_parse_string(raw_request, LSP_Did_Save_Text_Document,, temp);
             if !success {
@@ -702,6 +712,7 @@ main :: () {
 #import "jai_parser";
 #import "Default_Allocator";
 #import "System";
+#import "Sort";
 
 #load "rpc.jai";
 #load "lsp_interface.jai";
@@ -718,6 +729,7 @@ main :: () {
 #load "references.jai";
 #load "rename.jai";
 #load "type_definition.jai";
+#load "folding.jai";
 #load "symbols.jai";
 #load "utils.jai";
 
