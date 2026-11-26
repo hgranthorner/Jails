@@ -242,12 +242,16 @@ it from here. Revisit if/when we fork it or upstream accepts a change.
 
 ## Phase 4 — Richer intelligence
 
-### [ ] 4.1 Inlay hints (`textDocument/inlayHint`)
+### [x] 4.1 Inlay hints (`textDocument/inlayHint`)
 - Type hints after `name :=` declarations whose type isn't spelled out (use `get_node_type` +
   `ast_print`; skip when the expression is a literal struct/cast making the type obvious).
 - Parameter-name hints at call sites for literal arguments (optional; off by default via
   `jails.json` option `inlay_hints.parameter_names`).
 - Only compute for the requested range.
+
+Landed type hints in `server/inlay_hints.jai`. Parameter-name hints are not done. Added
+`inferred_type_name` (in `hover.jai`), because `get_path_type` returns null for members of
+builtin type (`other.health` with `health: int`). It's shared with hover.
 
 ### [ ] 4.2 Multiple definition results / overloads
 When an identifier resolves to several procedure declarations, try

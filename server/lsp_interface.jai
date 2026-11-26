@@ -519,6 +519,7 @@ LSP_Result_Initialize :: struct {
         typeDefinitionProvider := true;
         foldingRangeProvider := true;
         selectionRangeProvider := true;
+        inlayHintProvider := true;
 
         documentLinkProvider: struct {
             resolveProvider := false;

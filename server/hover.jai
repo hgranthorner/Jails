@@ -48,44 +48,37 @@ location_source_text :: (location: Node.Location) -> string {
     return slice(file.content, start, end - start);
 }
 
-#scope_file
+// Display name of the type of `name := expression` ("" if unknown).
+inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
+    if depth > 8 return "";
 
-hover_code :: (target: *Node) -> string {
-    if target.kind != .DECLARATION return trim_code(location_source_text(target.location));
+    type := get_node_type(decl);
+    if type {
+        name := type_to_string(type);
+        if name.count > 0 return name;
+    }
 
-    decl := cast(*Declaration) target;
+    // get_path_type gives up on members of builtin type (`other.health` where health: int), so
+    // look the member up and use its declared type.
     expression := decl.expression;
+    if !expression || expression.kind != .BINARY_OPERATION return "";
+    op := cast(*Binary_Operation) expression;
+    if op.operation != .DOT return "";
 
-    if expression && expression.kind == .PROCEDURE {
-        // Only the header: `name :: (args) -> returns`.
-        procedure := cast(*Procedure) expression;
-        header := procedure.header_location;
-        if header.l1 > 0 || header.c1 > 0 {
-            location := decl.location;
-            location.l1 = header.l1;
-            location.c1 = header.c1;
-            text := trim_code(location_source_text(location));
-            if text.count > 0 return text;
-        }
-    }
+    path := get_dot_path(op, null);
+    if path.count < 2 || path[path.count - 1].kind != .IDENTIFIER return "";
 
-    // `x := expr`: show the inferred type.
-    if !decl.type_inst && !decl.const && expression {
-        type := get_node_type(decl);
-        if type {
-            type_name := type_to_string(type);
-            if type_name.count > 0 return tprint("%: %", decl.name, type_name);
-        }
-    }
+    parent_type := get_path_type(array_view(path, 0, path.count - 1));
+    if !parent_type return "";
 
-    text := trim_code(location_source_text(decl.location));
-    if text.count > 0 return text;
-
-    builder: String_Builder;
-    ast_print(*builder, decl);
-    return builder_to_string(*builder);
+    member := get_member_in(parent_type, cast(*Identifier) path[path.count - 1]);
+    if !member return "";
+    if member.type_inst return type_to_string(member.type_inst);
+    if member.expression && !member.const return inferred_type_name(member, depth + 1);
+    return "";
 }
 
+// Display name of a resolved type ("" if it can't be named).
 type_to_string :: (type: *Node) -> string {
     if type.kind == .LITERAL {
         literal := cast(*Literal) type;
@@ -112,6 +105,41 @@ type_to_string :: (type: *Node) -> string {
     // ast_print falls back to the node kind name for things it can't print.
     if result == tprint("%", type.kind) return "";
     return result;
+}
+
+#scope_file
+
+hover_code :: (target: *Node) -> string {
+    if target.kind != .DECLARATION return trim_code(location_source_text(target.location));
+
+    decl := cast(*Declaration) target;
+    expression := decl.expression;
+
+    if expression && expression.kind == .PROCEDURE {
+        // Only the header: `name :: (args) -> returns`.
+        procedure := cast(*Procedure) expression;
+        header := procedure.header_location;
+        if header.l1 > 0 || header.c1 > 0 {
+            location := decl.location;
+            location.l1 = header.l1;
+            location.c1 = header.c1;
+            text := trim_code(location_source_text(location));
+            if text.count > 0 return text;
+        }
+    }
+
+    // `x := expr`: show the inferred type.
+    if !decl.type_inst && !decl.const && expression {
+        type_name := inferred_type_name(decl);
+        if type_name.count > 0 return tprint("%: %", decl.name, type_name);
+    }
+
+    text := trim_code(location_source_text(decl.location));
+    if text.count > 0 return text;
+
+    builder: String_Builder;
+    ast_print(*builder, decl);
+    return builder_to_string(*builder);
 }
 
 // Strip trailing `;`/whitespace and cap the number of lines.

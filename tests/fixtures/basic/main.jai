@@ -40,6 +40,7 @@ main :: () {
         to/*|compound*/tal += i;
     }
 
+    ratio := cast(float) total;
     rect := Rect.{w/*|lit_member*/ = 2, h = 3};
     a := area(re/*|use_rect*/ct);
 

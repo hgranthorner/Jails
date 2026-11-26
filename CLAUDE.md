@@ -52,7 +52,8 @@ server/
   completition.jai    textDocument/completion   (sic, the filename is misspelled; leave it)
   signature_help.jai  textDocument/signatureHelp
   symbols.jai         documentSymbol, workspace/symbol
-  hover.jai           textDocument/hover (+ location_source_text, doc comment lookup)
+  hover.jai           textDocument/hover (+ inferred_type_name, type_to_string,
+                      location_source_text, doc comment lookup)
   references.jai      references + documentHighlight (find_references, same_declaration)
   rename.jai          prepareRename / rename
   type_definition.jai textDocument/typeDefinition
@@ -61,6 +62,7 @@ server/
   document_link.jai   textDocument/documentLink
   semantic_tokens.jai textDocument/semanticTokens/full
   watched_files.jai   didChangeWatchedFiles, config reload, client/registerCapability
+  inlay_hints.jai     textDocument/inlayHint (inferred types)
   diagnostics.jai     background thread that runs the compiler, publishDiagnostics
   memory_files.jai    in-memory contents of open documents (didOpen/didChange)
 metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
