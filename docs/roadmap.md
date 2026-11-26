@@ -263,8 +263,9 @@ match. A unique best is returned alone, otherwise all tied overloads are returne
 every candidate signature. References count an ambiguous call as a use of each candidate.
 
 ### [ ] 4.3 Completion polish
-- Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and
-  `documentation` (doc comments, reusing hover's comment lookup).
+- [x] Implement `completionItem/resolve` with `detail` (signature via `ast_print`) and
+  `documentation` (doc comments, reusing hover's comment lookup). Items carry `data`
+  {file, line, column} of the declaration; resolve reuses `hover_code`/`doc_comment_for`.
 - Revive the commented-out named-argument completion in `completition.jai` (`name=$0` snippet).
 - Built-in procedures (`size_of`, `type_of`, `type_info`, `cast`, …) from `todo.md`.
 

@@ -512,6 +512,9 @@ send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*De
 
         item: LSP_Completion_Item;
         item.label = decl.name;
+        item.data.file = decl.location.file;
+        item.data.line = decl.location.l0;
+        item.data.column = decl.location.c0;
         item.insertText = decl.name;
         item.insertTextFormat=xx LSP_Completion_Item.Insert_Text_Format.SNIPPET;
         item.labelDetails.description = "---";
@@ -547,4 +550,48 @@ send_completions_decls :: (request: LSP_Request_Message_Completion, decls: []*De
     }
 
     lsp_respond(request.id, completions);
+}
+
+LSP_Request_Message_Completion_Resolve :: struct {
+    using request: LSP_Request_Message;
+    params: LSP_Completion_Item;
+}
+
+// Fill in the signature (detail) and doc comment (documentation) of a completion item.
+handle_completion_resolve :: (request: LSP_Request_Message_Completion_Resolve) {
+    push_allocator(temp);
+
+    item := request.params;
+    target := find_declaration_at(item.data.file, item.data.line, item.data.column, item.label);
+    if target {
+        item.detail = hover_code(target);
+        item.documentation = doc_comment_for(target);
+    }
+
+    lsp_respond(request.id, item);
+}
+
+#scope_file
+
+find_declaration_at :: (path: string, line: int, column: int, name: string) -> *Node {
+    if !path return null;
+    file := get_file(path);
+    if !file return null;
+
+    for node: file.nodes {
+        if node.location.l0 != line || node.location.c0 != column continue;
+
+        if node.kind == .DECLARATION && (cast(*Declaration) node).name == name return node;
+
+        // Enum members without a value are plain identifiers in the enum's block.
+        if node.kind == .IDENTIFIER && (cast(*Identifier) node).name == name {
+            ident := cast(*Identifier) node;
+            if ident.parent && ident.parent.kind == .BLOCK {
+                member := get_block_member(cast(*Block) ident.parent, ident);
+                if member return member;
+            }
+        }
+    }
+
+    return null;
 }

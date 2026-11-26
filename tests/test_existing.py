@@ -267,3 +267,36 @@ def definition_returns_all_overloads_when_ambiguous(s):
     defs = s.definitions(s.at("main.jai", "overload_unknown"))
     texts = [s.text_at(*d).split("\n")[0] for d in defs]
     assert len(texts) == 3 and all(t.startswith("describe :: (x: ") for t in texts), texts
+
+
+# --- completion resolve (roadmap 4.3) ------------------------------------------
+
+def resolve_item(s, marker, label):
+    items = s.request("textDocument/completion", s.at("main.jai", marker))
+    item = next(i for i in items if i["label"] == label)
+    return s.request("completionItem/resolve", item)
+
+
+@test("basic")
+def completion_resolve_is_advertised(s):
+    assert s.capabilities["completionProvider"].get("resolveProvider") is True
+
+
+@test("basic")
+def completion_resolve_adds_signature_and_docs(s):
+    r = resolve_item(s, "local", "area")
+    assert r["detail"] == "area :: (r: Rect) -> float", r
+    assert r["documentation"] == "Area of a rectangle.\nWidth times height.", r
+    assert r["label"] == "area" and r["insertText"].startswith("area"), r
+
+
+@test("basic")
+def completion_resolve_for_members(s):
+    r = resolve_item(s, "member", "health")
+    assert r["detail"] == "health: int" and r["documentation"] == "Hit points.", r
+
+
+@test("basic")
+def completion_resolve_for_keywords_is_unchanged(s):
+    r = resolve_item(s, "local", "struct")
+    assert r["label"] == "struct" and r["detail"] == "", r

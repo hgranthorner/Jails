@@ -539,6 +539,7 @@ LSP_Result_Initialize :: struct {
 
         completionProvider: struct {
             triggerCharacters := string.[".", ":", "=", "\"", "#", "/"];
+            resolveProvider := true;
         };
 
         textDocumentSync: struct {
@@ -624,6 +625,13 @@ LSP_Completion_Item :: struct {
     labelDetails: struct {
         detail: string;
         description: string;
+    };
+
+    // Echoed back by the client in completionItem/resolve to find the declaration again.
+    data: struct {
+        file: string;
+        line: s64;
+        column: s64; // Byte column of the declaration.
     };
 
     Insert_Text_Format :: enum u8 {

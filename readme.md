@@ -14,7 +14,7 @@ Jails is an experimental language server for the Jai programming language.
 - Semantic highlighting (types, procedures, parameters, members, enum values, modules)
 - Inlay hints with inferred types for `x := ...`
 - Picks up file changes made outside the editor and reloads `jails.json` when it changes
-- Autocomplete for available symbols (types, procedures etc)
+- Autocomplete for available symbols (types, procedures etc), with signatures and docs
 - Signature help for procedure calls
 - Error reporting from the compiler (all errors, with related locations)
 

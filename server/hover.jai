@@ -116,7 +116,7 @@ type_to_string :: (type: *Node) -> string {
     return result;
 }
 
-#scope_file
+// (Helpers below are shared with completion resolve.)
 
 hover_code :: (target: *Node) -> string {
     if target.kind != .DECLARATION return trim_code(location_source_text(target.location));

@@ -645,6 +645,16 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_completitions(body);
 
+        case "completionItem/resolve";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Completion_Resolve,, temp);
+            if !success {
+                log_error("Unable to parse completionItem/resolve message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_completion_resolve(body);
+
         case "textDocument/signatureHelp";
             success, body := json_parse_string(raw_request, LSP_Request_Message_Signature_Help,, temp);
             if !success {
