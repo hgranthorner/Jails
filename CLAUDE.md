@@ -77,6 +77,7 @@ metaprogram/jails_diagnostics.jai   compiler metaprogram used for diagnostics
 modules/              git submodules: jai_parser, jaison (JSON), unicode_utils
 vscode_extension/     thin VS Code client (TypeScript)
 docs/roadmap.md       feature plan (all phases done; see "Next candidates")
+docs/upstream_issues.md  bugs in the submodules, written up to file upstream
 tests/                harness (lsp.py), runner (run.py), smoke.py, fixtures/
 todo.md               older language-support todo list
 ```

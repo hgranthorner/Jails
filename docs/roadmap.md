@@ -326,11 +326,8 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
 
 Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 
-- **Report upstream bugs** (we can't push to the submodules):
-  - `jai_parser`: `convert_operator_to_level` uses empty `case`s that don't fall through, so
-    every assignment operator except `<<<=` gets level 0.
-  - `jaison`: `\uD83D\uDE00` surrogate pairs decode to CESU-8 instead of one UTF-8 character
-    (we repair it in `repair_surrogate_pairs`).
+- **Report upstream bugs**: written up, ready to file, in `docs/upstream_issues.md` (lexer
+  memory, `convert_operator_to_level`, jaison surrogate pairs).
 - **3.4 diagnostics while typing**: needs the parser to collect errors instead of logging them,
   so it needs a fork of `jai_parser` or an upstream change.
 - ~~**`using` modifiers**~~ `only`/`except` are done (`apply_using_filter`, `using_hides`); `map` and global-scope `using` remain.
