@@ -580,6 +580,26 @@ dispatch_request :: (request: LSP_Request_Message, raw_request: string) {
 
             handle_document_highlight(body);
 
+        case "textDocument/prepareRename";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Prepare_Rename,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/prepareRename message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_prepare_rename(body);
+
+        case "textDocument/rename";
+            success, body := json_parse_string(raw_request, LSP_Request_Message_Rename,, temp);
+            if !success {
+                log_error("Unable to parse textDocument/rename message");
+                respond_invalid_params(request);
+                return;
+            }
+
+            handle_rename(body);
+
         case;
             if is_request(request) {
                 lsp_respond_error(request.id, .METHOD_NOT_FOUND, tprint("Unsupported method '%'", request.method));
@@ -686,6 +706,7 @@ main :: () {
 #load "signature_help.jai";
 #load "hover.jai";
 #load "references.jai";
+#load "rename.jai";
 #load "symbols.jai";
 #load "utils.jai";
 

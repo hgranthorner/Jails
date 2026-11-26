@@ -405,6 +405,36 @@ class Session:
     def text_at(self, rel, rng):
         return self.doc(rel).text_at(rng)
 
+    def apply_workspace_edit(self, edit, write=False):
+        """Apply a WorkspaceEdit (documentChanges or changes) to the fixture texts.
+
+        Returns {rel: new_text}. With write=True also updates the files on disk (and the Docs),
+        e.g. to compile the result."""
+        per_file = {}
+        for change in edit.get("documentChanges") or []:
+            per_file.setdefault(change["textDocument"]["uri"], []).extend(change["edits"])
+        for uri, edits in (edit.get("changes") or {}).items():
+            per_file.setdefault(uri, []).extend(edits)
+
+        result = {}
+        for uri, edits in per_file.items():
+            rel = self.fixture.rel(uri)
+            d = self.doc(rel)
+            lines = d.text.split("\n")
+
+            def offset(pos):
+                return sum(len(l) + 1 for l in lines[:pos["line"]]) + decode_column(lines[pos["line"]], pos["character"], self.encoding)
+
+            text = d.text
+            for e in sorted(edits, key=lambda e: (e["range"]["start"]["line"], e["range"]["start"]["character"]), reverse=True):
+                text = text[:offset(e["range"]["start"])] + e["newText"] + text[offset(e["range"]["end"]):]
+            result[rel] = text
+            if write:
+                with open(d.path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                d.text = text
+        return result
+
     def request(self, method, params=None, **kw):
         return self.client.request(method, params, **kw)
 

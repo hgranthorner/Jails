@@ -219,11 +219,8 @@ LSP_Annotation_Text_Edit :: struct {
 }
 
 LSP_Text_Document_Edit :: struct {
-    textDocument: LSP_Optinal_Versioned_Text_Document_Identifier;
-    edits: [] union {
-        textEdit: LSP_Text_Edit;
-        annotatedTextEdit: LSP_Annotation_Text_Edit;
-    };
+    textDocument: LSP_Optinal_Versioned_Text_Document_Identifier; // version null: any version
+    edits: []LSP_Text_Edit;
 }
 
 
@@ -357,9 +354,8 @@ LSP_Delete_File :: struct {
 /* Workspace Edit */
 
 LSP_Workspace_Edit :: struct {
-    changes: *JSON_Object; // 🛑 optional { [uri: DocumentUri]: []TextEdit; };
-    documentChandes: *JSON_Object; // 🛑 optional []TextDocument | [](TextDocumentEdit | CreateFile | RenameFile | DeleteFile)
-    // changeAnnotations: *Hash_Table(string, []LSP_Change_Annotation); // 🛑
+    // We only produce text edits, as documentChanges (the `changes` map form doesn't fit a struct).
+    documentChanges: []LSP_Text_Document_Edit;
 }
 
 LSP_Workspace_Edit_Client_Capabilites :: struct {
@@ -503,6 +499,10 @@ LSP_Result_Initialize :: struct {
         hoverProvider := true;
         referencesProvider := true;
         documentHighlightProvider := true;
+
+        renameProvider: struct {
+            prepareProvider := true;
+        };
 
         signatureHelpProvider: struct {
             triggerCharacters   := string.["("];

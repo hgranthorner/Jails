@@ -139,12 +139,17 @@ Found an upstream jai_parser bug: `convert_operator_to_level` has empty `case`s 
 through in Jai, so only `<<<=` gets assignment precedence. We use our own
 `is_assignment_operator`. Worth reporting upstream.
 
-### [ ] 1.5 Rename (`textDocument/prepareRename`, `textDocument/rename`)
+### [x] 1.5 Rename (`textDocument/prepareRename`, `textDocument/rename`)
 - `prepareRename`: return the identifier range, or an error if the symbol is outside the
   project (standard library / module files) or not a renameable identifier.
 - `rename`: references (including declaration) → `WorkspaceEdit` with `changes` keyed by URI.
 - Validate the new name is a legal Jai identifier.
 - Refuse (error) when any reference is inside a non-project file.
+
+Landed in `server/rename.jai`. Returns `documentChanges` (text edits only); fixed the unused,
+non-serializable `LSP_Workspace_Edit`/`LSP_Text_Document_Edit` structs in `lsp_interface.jai`.
+`tests/test_rename.py` applies the edits and compiles the renamed fixture (`--slow`). Only as
+good as find references: a use the resolver misses keeps the old name.
 
 ### [ ] 1.6 Go to type definition (`textDocument/typeDefinition`)
 Resolve the identifier, run `get_node_type`, unwrap pointers/arrays (`unwrap_pointer`), jump
