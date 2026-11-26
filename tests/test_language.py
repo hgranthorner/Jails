@@ -124,3 +124,18 @@ def dereference_is_offered_after_pointer_dot(s):
         items = s.request("textDocument/completion", s.at("main.jai", marker))
         assert items[0]["label"] == "*" and items[0]["labelDetails"]["description"] == "dereference", (marker, items[:2])
         assert [i["label"] for i in items[1:]] == ["name", "hp", "next"], marker
+
+
+@test("language")
+def using_only_and_except_filter_members(s):
+    only = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "only_member"))]
+    assert only == ["position", "px", "py", "label"], only
+    except_ = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "except_member"))]
+    assert except_ == ["position", "px", "py"], except_
+    assert definition_text(s, "only_member") == ("main.jai", "px: float;")
+
+
+@test("language")
+def local_using_respects_filters(s):
+    labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "local_using"))]
+    assert "py" in labels and "label" in labels and "pz" not in labels, labels

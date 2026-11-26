@@ -26,9 +26,9 @@
     - [-] Structs, Enums, Unions
     - [ ] Global scope
     - [-] Local scope
-    - [ ] Modifiers (`except`, `only`, `map`)
+    - [x] Modifiers (`except`, `only`; `map` is left unfiltered)
     - [x] Unwrap #as
-    - [ ] Modules (`using Math :: #import "Math";`)
+    - [x] Modules (`using Math :: #import "Math";`)
 - [x] Make root detection more robust - it should work quite well even without `jails.json` and it also should work with multiple entry points. (Entry file + `build.jai`/`first.jai` as roots; the build program is the build root.)
 - [x] Implement basic procedure overload resolution
 - [x] Autocomplete deref on pointer (`entity.*`)

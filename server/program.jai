@@ -567,9 +567,46 @@ add_all_fields_of :: (decls: *[..]*Declaration, node: *Node, filter_name: string
                     if !filter_name || filter_name == decl.name array_add(decls, decl); // Add using expression
                 }
 
-                add_all_fields_of(decls, used_type, filter_name); // Add all fields includes with using
+                // Add all fields brought in by the using, honoring `using,only(...)`/`using,except(...)`.
+                start := decls.count;
+                add_all_fields_of(decls, used_type, filter_name);
+                if member.kind == .USING apply_using_filter(decls, start, cast(*Using) member);
         }
     }
+}
+
+using_hides :: (_using: *Using, name: string) -> bool {
+    if _using.filter_type != .ONLY && _using.filter_type != .EXCEPT return false;
+    listed := false;
+    for _using.filters {
+        if it && it.kind == .IDENTIFIER && (cast(*Identifier) it).name == name { listed = true; break; }
+    }
+    return ifx _using.filter_type == .ONLY then !listed else listed;
+}
+
+// Drop declarations added from index `start` on that `using,only(...)`/`using,except(...)`
+// hides. (`map` renames through a procedure; we keep everything for it.)
+apply_using_filter :: (decls: *[..]*Declaration, start: int, _using: *Using) {
+    if _using.filter_type != .ONLY && _using.filter_type != .EXCEPT return;
+
+    listed :: (_using: *Using, name: string) -> bool {
+        for _using.filters {
+            if it && it.kind == .IDENTIFIER && (cast(*Identifier) it).name == name return true;
+        }
+        return false;
+    }
+
+    write := start;
+    for index: start..decls.count-1 {
+        decl := decls.*[index];
+        keep := listed(_using, decl.name);
+        if _using.filter_type == .EXCEPT keep = !keep;
+        if keep {
+            decls.*[write] = decl;
+            write += 1;
+        }
+    }
+    decls.count = write;
 }
 
 // @TODO: Refactor this! (stupid global variable)
@@ -587,7 +624,9 @@ add_decls_from_using :: (decls: *[..]*Declaration, _using: *Using, name: string)
     used_type := get_node_type(_using.expression);
     if !used_type return;
 
+    start := decls.count;
     add_all_fields_of(decls, used_type, name);
+    apply_using_filter(decls, start, _using);
 }
 
 get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *Node.Location, name := "") {
@@ -1525,7 +1564,7 @@ get_block_member :: (block: *Block, ident: *Identifier) -> *Declaration {
                 }
 
                 used_type := get_node_type(used_expression);
-                if used_type {
+                if used_type && !(member.kind == .USING && using_hides(cast(*Using) member, ident.name)) {
                     decl := get_member_in(used_type, ident);
                     if decl && decl.name == ident.name {
                         return decl;

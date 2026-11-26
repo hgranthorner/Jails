@@ -11,6 +11,25 @@ identity :: (x: $T) -> T { return x; }
 
 count :: 10;
 
+Position :: struct { px: float; py: float; pz: float; }
+
+Only_Xy :: struct {
+    using,only(px, py) position: Position;
+    label: string;
+}
+
+Not_Z :: struct {
+    using,except(pz) position: Position;
+}
+
+filters :: () {
+    a: Only_Xy;
+    b: Not_Z;
+    print("% % % %\n", a.p/*|only_member*/x, b.p/*|except_member*/y, a.label, b.position.pz);
+    using a;
+    print("%\n", p/*|local_using*/y);
+}
+
 make_entity :: () -> Entity { return .{na/*|lit_return*/me = "r", hp = 1}; }
 takes :: (e: Entity) { print("%\n", e); }
 
