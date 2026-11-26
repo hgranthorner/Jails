@@ -234,6 +234,7 @@ run_diagnostics_now :: () {
     defer end_progress(progress_token);
 
     result, output, error, timeout_reached := run_command(..command, working_directory=config.project_root, capture_and_return_output=true, timeout_ms=DIAGNOSTICS_TIMEOUT_MS);
+    defer { free(output); free(error); } // Heap strings from run_command; this runs on every save.
     if timeout_reached {
         log_error("Diagnostics: the compiler did not finish within % ms, skipping diagnostics for this run.", DIAGNOSTICS_TIMEOUT_MS);
         return;

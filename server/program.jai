@@ -141,7 +141,7 @@ parse_file :: (input_path: string, force := false) {
     // Reset back to default allocator, we dont want to use pool from "parent" file...
     push_allocator(context.default_allocator);
 
-    path := normalize_path(input_path);
+    path := normalize_path(input_path,, temp); // file.path keeps its own copy.
 
     ok, file := table_find(*server.files, path);
     if !force && ok {

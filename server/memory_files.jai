@@ -15,7 +15,16 @@ create_memory_file :: (file_path: string, content: string) {
 
     lock(*server.memory_files_lock);
     defer unlock(*server.memory_files_lock);
-    table_set(*server.memory_files, copy_string(file_path), content_dynamic);
+
+    // Opened again without a close: replace the text, keep the key.
+    existing := table_find_pointer(*server.memory_files, file_path);
+    if existing {
+        array_free(existing.*);
+        existing.* = content_dynamic;
+        return;
+    }
+
+    table_add(*server.memory_files, copy_string(file_path), content_dynamic);
 }
 
 edit_memory_file :: (file_path: string, changes: []LSP_Content_Change) {
@@ -43,14 +52,22 @@ remove_memory_file :: (file_path: string) {
     lock(*server.memory_files_lock);
     defer unlock(*server.memory_files_lock);
 
-    ok, content := table_find(*server.memory_files, file_path);
-    if !ok return;
-    array_free(content);
+    // Find the stored key too: it was copied in create_memory_file.
+    stored_key: string;
+    for content, key: server.memory_files {
+        if key == file_path {
+            stored_key = key;
+            array_free(content);
+            break;
+        }
+    }
+    if !stored_key return;
 
     found := table_remove(*server.memory_files, file_path);
     if !found {
         log_error("Tried to remove file % but it was not in the server.memory_files table!", file_path);
     }
+    free(stored_key);
 }
 
 get_memory_file :: (name: string) -> []u8 {

@@ -124,7 +124,11 @@ modules_exporting :: (name: string) -> []string {
 build_module_index :: () {
     push_allocator(context.default_allocator);
 
-    for * module_index array_free(it.*);
+    for * modules, name: module_index {
+        for modules.* free(it);
+        array_free(modules.*);
+        free(name);
+    }
     deinit(*module_index);
     module_index = .{};
 
