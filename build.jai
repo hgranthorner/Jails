@@ -38,6 +38,11 @@
         if release set_optimization(*options, .VERY_OPTIMIZED);
         if very_debug set_optimization(*options, .VERY_DEBUG);
 
+        // When Jails itself runs diagnostics on this repo, don't replace the running binary.
+        #if #exists(JAILS_DIAGNOSTICS_BUILD) {
+            options.output_type = .NO_OUTPUT;
+        }
+
         set_build_options(options, w);
 
         tracy: *Metaprogram_Plugin;
@@ -66,7 +71,7 @@
     }
 
     // When we provide -vscode argument automatically launch vscode with our extension installed.
-    if ok && launch_vscode {
+    if ok && launch_vscode && !#exists(JAILS_DIAGNOSTICS_BUILD) {
         vscode_extension_directory := join(get_working_directory(), "/vscode_extension");
         vscode_extension_development_path := join("--extensionDevelopmentPath=", vscode_extension_directory);
 
@@ -107,7 +112,9 @@ message_loop :: (w: Workspace, args: []string, tracy: *Metaprogram_Plugin) -> bo
         if tracy && tracy.message tracy.message(tracy, message);
         if message.kind != .COMPLETE continue;
 
-        if options.os_target == .MACOS macos_codesign(w);
+        #if !#exists(JAILS_DIAGNOSTICS_BUILD) {
+            if options.os_target == .MACOS macos_codesign(w);
+        }
 
         complete := cast(*Message_Complete) message;
         if complete.error_code != .NONE {
