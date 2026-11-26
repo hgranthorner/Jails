@@ -119,6 +119,69 @@ resolve_identifier :: (ident: *Identifier) -> []*Node {
     return nodes;
 }
 
+// The type an untyped literal (`.{...}`, `.[...]`) takes from where it's used.
+inferred_literal_type :: (literal: *Node) -> *Node {
+    parent := literal.parent;
+    if !parent return null;
+
+    if parent.kind == {
+        case .DECLARATION;
+            decl := cast(*Declaration) parent;
+            if decl.type_inst && decl.expression == literal return get_node_type(decl.type_inst);
+
+        case .BINARY_OPERATION;
+            op := cast(*Binary_Operation) parent;
+            if op.operation == .ASSIGN && op.right == literal && op.left {
+                if op.left.kind == .BINARY_OPERATION return get_path_type(get_dot_path(cast(*Binary_Operation) op.left, null));
+                return get_node_type(op.left);
+            }
+
+            // Named argument: `foo(config = .{...})`.
+            if op.operation == .ASSIGN && op.right == literal && op.left && op.left.kind == .IDENTIFIER && op.parent && op.parent.kind == .PROCEDURE_CALL {
+                parameter := call_parameter(cast(*Procedure_Call) op.parent, -1, (cast(*Identifier) op.left).name);
+                if parameter return get_node_type(parameter);
+            }
+
+        case .PROCEDURE_CALL;
+            call := cast(*Procedure_Call) parent;
+            for call.arguments {
+                if it != literal continue;
+                parameter := call_parameter(call, it_index, "");
+                if parameter return get_node_type(parameter);
+            }
+
+        case .RETURN;
+            _return := cast(*Return) parent;
+            procedure := cast(*Procedure) get_node_nearest_parent(parent, kind => kind == .PROCEDURE, limit = 64);
+            if !procedure return null;
+            for _return.returns {
+                if it != literal continue;
+                if it_index < procedure.returns.count return get_node_type(procedure.returns[it_index].expression);
+            }
+    }
+
+    return null;
+}
+
+// The declaration of a call's parameter, by position (index >= 0) or by name.
+call_parameter :: (call: *Procedure_Call, index: int, name: string) -> *Declaration {
+    if !call.procedure || call.procedure.kind != .IDENTIFIER return null;
+
+    for decl: get_identifier_decls(cast(*Identifier) call.procedure) {
+        if !decl.expression || decl.expression.kind != .PROCEDURE continue;
+        procedure := cast(*Procedure) decl.expression;
+
+        for arg, arg_index: procedure.arguments {
+            parameter := unwrap_polymorphic_constant(arg);
+            if !parameter || parameter.kind != .DECLARATION continue;
+            parameter_decl := cast(*Declaration) parameter;
+            if (index >= 0 && arg_index == index) || (name.count > 0 && parameter_decl.name == name) return parameter_decl;
+        }
+        return null; // @TODO: overloads
+    }
+    return null;
+}
+
 #scope_file
 
 // `foo(name = 1)`: the left side of a named argument.
@@ -151,7 +214,8 @@ resolve_procedure_named_argument :: (ident: *Identifier) -> handled: bool, targe
     return false, null;
 }
 
-// `Foo.{name = 1}`: a member name in a typed struct literal.
+// `Foo.{name = 1}` or `.{name = 1}`: a member name in a struct literal. For untyped literals
+// the type comes from context (typed declaration, assignment, call argument or return).
 resolve_struct_literal_member :: (ident: *Identifier) -> handled: bool, target: *Node {
     if !ident.parent || ident.parent.kind != .BINARY_OPERATION return false, null;
 
@@ -160,16 +224,17 @@ resolve_struct_literal_member :: (ident: *Identifier) -> handled: bool, target: 
 
     if !binary_op.parent || binary_op.parent.kind != .LITERAL return false, null;
     literal := cast(*Literal) binary_op.parent;
+    if literal.value_type != .STRUCT return false, null;
 
-    // @TODO: Infer the type for .{} struct literals.
-    if literal.value_type != .STRUCT || !literal.struct_literal_info.type || literal.struct_literal_info.type.kind != .IDENTIFIER {
-        return false, null;
+    struct_type: *Node;
+    if literal.struct_literal_info.type {
+        struct_type = get_node_type(literal.struct_literal_info.type);
+    } else {
+        struct_type = inferred_literal_type(literal);
     }
+    if !struct_type return false, null;
 
-    decls := get_identifier_decls(cast(*Identifier) literal.struct_literal_info.type);
-    if decls.count == 0 || !decls[0].expression return false, null;
-
-    decl := get_member_in(decls[0].expression, ident);
+    decl := get_member_in(struct_type, ident);
     if !decl return false, null;
     return true, decl;
 }

@@ -10,6 +10,9 @@ identity :: (x: $T) -> T { return x; }
 
 count :: 10;
 
+make_entity :: () -> Entity { return .{na/*|lit_return*/me = "r", hp = 1}; }
+takes :: (e: Entity) { print("%\n", e); }
+
 shadow :: () {
     count := 3;
     print("%\n", cou/*|shadowed*/nt);
@@ -26,6 +29,11 @@ main :: () {
     z := same.na/*|generic_member*/me;
 
     v := make_vec/*|using_module*/tor2(1.0);
+
+    typed: Entity = .{na/*|lit_decl*/me = "a", hp = 1};
+    takes(.{h/*|lit_arg*/p = 2});
+    typed = .{h/*|lit_assign*/p = 5};
+    print("% %\n", typed, make_entity());
 
     names := string.["a", "b"];
     for name: names { print("%\n", na/*|loop_var*/me); }

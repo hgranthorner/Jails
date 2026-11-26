@@ -346,3 +346,8 @@ def completion_includes_builtin_procedures_and_keywords(s):
         assert items[name]["insertText"] == name + "($0)" and items[name]["insertTextFormat"] == 2
     for kw in ("while", "defer", "xx", "ifx", "null", "true"):
         assert kw in items, kw
+
+
+@test("basic")
+def completion_inside_typed_struct_literal(s):
+    assert labels(s.request("textDocument/completion", s.at("main.jai", "lit_member"))) == ["w", "h"]

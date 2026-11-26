@@ -83,3 +83,18 @@ def resolution_is_deterministic_across_runs(s):
             assert definition_text(other, "generic_member") == ("main.jai", "name: string;")
         finally:
             other.close()
+
+
+@test("language")
+def untyped_struct_literal_members_resolve_from_context(s):
+    # p: Entity = .{...}, x = .{...}, takes(.{...}), return .{...}
+    for marker, expected in [("lit_decl", "name: string;"), ("lit_assign", "hp: int;"),
+                             ("lit_arg", "hp: int;"), ("lit_return", "name: string;")]:
+        assert definition_text(s, marker) == ("main.jai", expected), marker
+
+
+@test("language")
+def untyped_struct_literal_members_complete(s):
+    for marker in ("lit_decl", "lit_assign", "lit_arg", "lit_return"):
+        labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", marker))]
+        assert labels == ["name", "hp"], (marker, labels)

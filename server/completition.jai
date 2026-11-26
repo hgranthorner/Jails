@@ -38,6 +38,8 @@ handle_completitions :: (request: LSP_Request_Message_Completion) {
             return;
         }
 
+        if handle_struct_literal_completions(request, cursor_node) return;
+
         // `.GR|`: a partially typed inferred enum value. Complete as if the cursor were on the `.`.
         if cursor_node.kind == .IDENTIFIER && cursor_node.parent && cursor_node.parent.kind == .UNARY_OPERATION {
             unary := cast(*Unary_Operation) cursor_node.parent;
@@ -206,6 +208,31 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
     }
 
     lsp_respond(request.id, completions);
+}
+
+// Member names inside `.{na|}` / `Foo.{na| = 1}`.
+handle_struct_literal_completions :: (request: LSP_Request_Message_Completion, cursor_node: *Node) -> bool {
+    node := cursor_node;
+    if node.kind == .IDENTIFIER && node.parent && node.parent.kind == .BINARY_OPERATION {
+        op := cast(*Binary_Operation) node.parent;
+        if op.operation != .ASSIGN || op.left != node return false;
+        node = op;
+    }
+    if node.kind != .IDENTIFIER && node.kind != .BINARY_OPERATION return false;
+    if !node.parent || node.parent.kind != .LITERAL return false;
+
+    literal := cast(*Literal) node.parent;
+    if literal.value_type != .STRUCT return false;
+
+    struct_type: *Node;
+    if literal.struct_literal_info.type {
+        struct_type = get_node_type(literal.struct_literal_info.type);
+    } else {
+        struct_type = inferred_literal_type(literal);
+    }
+    if !struct_type return false;
+
+    return handle_completitions_for_node(request, struct_type);
 }
 
 handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_node: *Node, cursor_location: Node.Location) -> bool {
