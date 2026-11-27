@@ -1,8 +1,19 @@
 # Jails
 Jails is an experimental language server for the Jai programming language.
 
+> **This is a fork of [SogoCZE/Jails](https://github.com/SogoCZE/Jails).** All of the changes in
+> this fork since commit `42fa76c` were written by an AI (Claude, via Claude Code), at the
+> direction of the fork's maintainer. The original authors have not reviewed them. For the
+> original project, its releases and its VS Code Marketplace extension, see the upstream repository.
+
 ## Features
-- Basic Go-To Definition
+From the original project:
+- Go to definition
+- Autocomplete for available symbols (types, procedures etc)
+- Signature help for procedure calls
+- Error reporting from the compiler
+
+Added in this fork:
 - Hover with declaration signatures, inferred types and doc comments
 - Find references
 - Document highlight (read/write occurrences of the symbol under the cursor)
@@ -16,9 +27,23 @@ Jails is an experimental language server for the Jai programming language.
 - Call hierarchy (incoming / outgoing calls)
 - Quick fix: add the missing `#import` for an undeclared identifier
 - Picks up file changes made outside the editor and reloads `jails.json` when it changes
-- Autocomplete for available symbols (types, procedures etc), with signatures and docs, named arguments, struct literal members, `context`, and method-style calls (`x.foo` → `foo(x, …)`)
-- Signature help for procedure calls
-- Error reporting from the compiler (all errors, with related locations)
+- Richer completion: signatures and docs, named arguments, struct literal members, `context`,
+  method-style calls (`x.foo` → `foo(x, …)`), and filtering of very large result lists
+- All compiler errors are reported (not just the first), with related locations, plus progress
+  while the compiler runs
+- Works without a `jails.json` by detecting the project's roots and build metaprogram
+
+Other changes in this fork:
+- Protocol fixes: every request gets a response, and columns are converted correctly between
+  bytes and UTF-16 (or UTF-8 when the editor supports it), so non-ASCII text lines up
+- Name resolution fixes: locals shadow globals, lookups are deterministic, polymorphic return
+  types, struct constants, `using` with `only`/`except`, untyped struct literals
+- Imports and loads in `#if OS == ...` / `#if CPU == ...` branches that can't be taken on the
+  current machine are skipped
+- Memory and performance: leak fixes, compact JSON responses, cached name lookups (see
+  [`docs/roadmap.md`](docs/roadmap.md))
+- A test suite (`tests/`) and a smoke test for real projects
+- Bugs found in the submodules are written up in [`docs/upstream_issues.md`](docs/upstream_issues.md)
 
 In the future, the language server will support all other basic stuff you would get from any other LSP. Also, the plan is to support some specific Jai features from an editor support perspective like for example macro evaluation inside the editor etc.
 
@@ -51,7 +76,7 @@ This repo uses git submodules. Clone it using `git clone --recurse-submodules`.
 Compile the release version of the server with `jai build.jai - -release`. Jails binary will be generated in the `bin` folder.
 
 ### VS Code
-Jails for VS Code can be downloaded from [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ApparentlyStudio.jails) or you can build it yourself. The prebuilt version supports x64 Windows and ARM64 MacOS at the moment.
+Jails for VS Code can be downloaded from [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ApparentlyStudio.jails) or you can build it yourself. The Marketplace extension ships the original upstream server, not this fork; build it yourself to get the changes here. The prebuilt version supports x64 Windows and ARM64 MacOS at the moment.
 
 #### Manual build
 
