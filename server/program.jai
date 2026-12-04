@@ -762,6 +762,11 @@ get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *
         it_index_decl.expression = it_index_source.expression;
     }
 
+    // `for table` over `Table(string, int)`: the expansion's `it` resolves under that instance.
+    instance := get_struct_instance(iterator_type);
+    if instance && it_source      bind_declaration(it_declaration, instance.bindings);
+    if instance && it_index_source bind_declaration(it_index_decl, instance.bindings);
+
     if name.count == 0 || it_declaration.name == name array_add(decls, it_declaration);
     if name.count == 0 || it_index_decl.name == name array_add(decls, it_index_decl);
 }
@@ -793,7 +798,7 @@ find_for_expansion :: (_for: *For, struct_type: *Struct) -> *Procedure {
         if base && base.kind == .POLYMORPHIC_CONSTANT base = (cast(*Polymorphic_Constant) base).restriction;
         if !base continue;
 
-        if get_node_type(base) == struct_type return procedure;
+        if declared_struct(get_node_type(base)) == declared_struct(struct_type) return procedure;
     }
 
     return null;
@@ -869,7 +874,9 @@ skip_node: *Node;
 get_declarations_from_parent :: (decls: *[..]*Declaration, node: *Node, from_loc: *Node.Location, name := "", only_consts := false) {
     if !node return;
 
-    if skip_node != null && node == skip_node || only_consts && node.kind != .BLOCK {
+    // Constants-only lookups (inside a struct) still see enclosing structs' parameters:
+    // `item: T` in a struct nested in `Pool :: struct (T: Type)`.
+    if skip_node != null && node == skip_node || only_consts && node.kind != .BLOCK && node.kind != .STRUCT && node.kind != .UNION {
         get_declarations_from_parent(decls, node.parent, from_loc, name, only_consts);
         return;
     }
@@ -1301,6 +1308,9 @@ enter_resolve :: (caller := #scope_caller) -> bool #expand {
 get_node_type :: (root: *Node, solve_array := false, select_decl := select_first_decl, stop_at_procedure := false) -> *Node {
     if !enter_resolve() return null;
 
+    saved_bindings := active_bindings; // Changed below while following struct instances.
+    defer active_bindings = saved_bindings;
+
     current_node: *Node = root;
     call_for_return: *Procedure_Call; // The call whose callee we're resolving (for polymorphic returns).
 
@@ -1342,11 +1352,32 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
 
             current_node = select_decl(ident_decls, level);
 
+            // `Value_Type` inside `Table` while an instance `Table(string, int)` is bound: `int`.
+            // The argument belongs to the code outside that instantiation.
+            if current_node && current_node.kind == .DECLARATION && active_bindings {
+                param := cast(*Declaration) current_node;
+                owner := struct_of_parameter(param);
+                binding := ifx owner then find_struct_binding(active_bindings, owner) else null;
+                argument := ifx binding then struct_argument(owner, binding.call, param) else null;
+                if argument {
+                    active_bindings = binding.next;
+                    current_node = argument;
+                }
+            }
+
             continue;
         }
 
         if current_node.kind == .STRUCT {
-            return current_node;
+            return instantiate_struct(cast(*Struct) current_node, call_for_return);
+        }
+
+        // `table: *$T/Table`: the restriction is the type.
+        if current_node.kind == .POLYMORPHIC_CONSTANT {
+            poly := cast(*Polymorphic_Constant) current_node;
+            if !poly.restriction break;
+            current_node = poly.restriction;
+            continue;
         }
 
         if current_node.kind == .UNION {
@@ -1406,6 +1437,11 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
 
         if current_node.kind == .DECLARATION {
             decl := cast(*Declaration) current_node;
+
+            if bound_declarations.count > 0 {
+                bindings := table_find_pointer(*bound_declarations, decl);
+                if bindings active_bindings = bindings.*;
+            }
 
             if decl.type_inst {
                 current_node = decl.type_inst;
@@ -1467,12 +1503,17 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
 
                 // `New :: ($T: Type) -> *T` called as `New(Entity)`: T is Entity.
                 if call_for_return {
-                    substituted := substitute_type_parameter(proc, call_for_return, return_type);
+                    call := call_for_return;
                     call_for_return = null;
+                    substituted := substitute_type_parameter(proc, call, return_type);
                     if substituted {
                         current_node = substituted;
                         continue;
                     }
+
+                    // `-> *table.Value_Type`
+                    from_parameter := substitute_parameter_path(proc, call, return_type);
+                    if from_parameter return from_parameter;
                 }
 
                 current_node = return_type;
@@ -1576,6 +1617,210 @@ bound_type_argument :: (procedure: *Procedure, call: *Procedure_Call, return_typ
     }
 
     return null, false;
+}
+
+// --- Polymorphic struct instances -----------------------------------------------------------
+//
+// `Table(string, int)` resolves to a copy of the `Table` Struct node, registered in
+// `struct_instances` with the call that instantiated it. Members of an instance are resolved
+// with its bindings active (`active_bindings`), and a name that resolves to a parameter of a
+// bound struct (`Value_Type`) continues with the call's argument (`int`). Structs declared inside
+// a bound struct (`Table.Entry`) become instances with the same bindings.
+//
+// Instances and bindings live for one message: `reset_struct_instances` runs after each one.
+
+Struct_Binding :: struct {
+    declared: *Struct;         // The polymorphic struct as declared.
+    call: *Procedure_Call;     // `Table(string, int)`
+    next: *Struct_Binding;     // Bindings of enclosing instantiations.
+}
+
+Struct_Instance :: struct {
+    declared: *Struct;         // The struct this is a copy of (`Entry` for an `Entry` instance).
+    bindings: *Struct_Binding;
+}
+
+struct_instances: Table(*Struct, Struct_Instance);
+bound_declarations: Table(*Declaration, *Struct_Binding); // Synthesized loop variables.
+active_bindings: *Struct_Binding;
+
+reset_struct_instances :: () {
+    table_reset(*struct_instances);
+    table_reset(*bound_declarations);
+    active_bindings = null;
+}
+
+get_struct_instance :: (node: *Node) -> *Struct_Instance {
+    if !node || node.kind != .STRUCT || struct_instances.count == 0 return null;
+    return table_find_pointer(*struct_instances, cast(*Struct) node);
+}
+
+// The struct as declared, for identity comparisons (an instance is a copy).
+declared_struct :: (node: *Node) -> *Node {
+    instance := get_struct_instance(node);
+    if instance return instance.declared;
+    return node;
+}
+
+// Remember the bindings a synthesized declaration's type must be resolved under.
+bind_declaration :: (decl: *Declaration, bindings: *Struct_Binding) {
+    if !bindings return;
+    if !bound_declarations.allocator.proc bound_declarations.allocator = context.default_allocator;
+    table_set(*bound_declarations, decl, bindings);
+}
+
+// The binding of `s` or of a struct `s` is declared in.
+find_struct_binding :: (bindings: *Struct_Binding, s: *Node) -> *Struct_Binding {
+    if !bindings return null;
+    node := s;
+    for 0..31 {
+        if !node break;
+        if node.kind == .STRUCT {
+            binding := bindings;
+            while binding {
+                if binding.declared == cast(*Struct) node return binding;
+                binding = binding.next;
+            }
+        }
+        node = node.parent;
+    }
+    return null;
+}
+
+// What a struct reached by type resolution stands for: an instance if `call` instantiates it
+// (`Pair(string, int)`) or if it's inside a bound struct; otherwise the struct itself.
+instantiate_struct :: (s: *Struct, call: *Procedure_Call) -> *Struct {
+    if get_struct_instance(s) return s;
+
+    bindings: *Struct_Binding;
+    if call && s.polymorphic_arguments.count > 0 {
+        bindings = New(Struct_Binding,, temp);
+        bindings.* = .{declared = s, call = call, next = active_bindings};
+    } else if find_struct_binding(active_bindings, s) {
+        bindings = active_bindings;
+    } else {
+        return s;
+    }
+
+    instance := New(Struct,, temp);
+    instance.* = s.*;
+    if !struct_instances.allocator.proc struct_instances.allocator = context.default_allocator;
+    table_set(*struct_instances, instance, .{declared = s, bindings = bindings});
+    return instance;
+}
+
+// The struct whose polymorphic parameter `decl` is (`Value_Type` of `Table`), or null.
+struct_of_parameter :: (decl: *Declaration) -> *Struct {
+    parent := decl.parent;
+    if parent && parent.kind == .POLYMORPHIC_CONSTANT parent = parent.parent;
+    if !parent || parent.kind != .STRUCT return null;
+    s := cast(*Struct) parent;
+    for s.polymorphic_arguments if unwrap_polymorphic_constant(it) == cast(*Node) decl return s;
+    return null;
+}
+
+// The argument `call` passes for parameter `param` of `s`: named (`Second = Entity`), positional,
+// or the parameter's default.
+struct_argument :: (s: *Struct, call: *Procedure_Call, param: *Declaration) -> *Node {
+    index := -1;
+    for s.polymorphic_arguments {
+        if unwrap_polymorphic_constant(it) == cast(*Node) param {
+            index = it_index;
+            break;
+        }
+    }
+    if index < 0 return null;
+
+    positional := 0;
+    for arg: call.arguments {
+        if arg.kind == .BINARY_OPERATION {
+            op := cast(*Binary_Operation) arg;
+            if op.operation == .ASSIGN && op.left && op.left.kind == .IDENTIFIER {
+                if (cast(*Identifier) op.left).name == param.name return op.right;
+                continue;
+            }
+        }
+        if positional == index return arg;
+        positional += 1;
+    }
+
+    return param.expression;
+}
+
+// `x.Value_Type` on an instance of `Table`: the argument for that parameter.
+instance_parameter_type :: (instance: *Struct_Instance, ident: *Identifier) -> *Node {
+    binding := find_struct_binding(instance.bindings, instance.declared);
+    if !binding return null;
+
+    for binding.declared.polymorphic_arguments {
+        param := cast(*Declaration) unwrap_polymorphic_constant(it);
+        if !param || param.kind != .DECLARATION || param.name != ident.name continue;
+
+        argument := struct_argument(binding.declared, binding.call, param);
+        if !argument return null;
+
+        saved := active_bindings;
+        defer active_bindings = saved;
+        active_bindings = binding.next;
+        return get_node_type(argument);
+    }
+
+    return null;
+}
+
+// Type of a member of `type`, honoring instance bindings. Arrays of bound element types get a
+// copy whose element is already resolved, so the binding isn't lost when they're iterated.
+member_type :: (type: *Struct, ident: *Identifier, solve_array: bool) -> *Node {
+    instance := get_struct_instance(type);
+    if !instance return get_block_member_type(type.block, ident, solve_array);
+
+    saved := active_bindings;
+    defer active_bindings = saved;
+    active_bindings = instance.bindings;
+
+    result := get_block_member_type(type.block, ident, solve_array);
+    if !result return instance_parameter_type(instance, ident);
+
+    if result.kind == .ARRAY_TYPE {
+        array := cast(*Array_Type) result;
+        element := ifx array.element_type then get_node_type(array.element_type) else null;
+        if element && element != array.element_type {
+            copy := New(Array_Type,, temp);
+            copy.* = array.*;
+            copy.element_type = element;
+            return copy;
+        }
+    }
+
+    return result;
+}
+
+// `-> *table.Value_Type` where `table` is a parameter: resolve the path on the type of the call's
+// argument for it (which may be an instance).
+substitute_parameter_path :: (procedure: *Procedure, call: *Procedure_Call, return_type: *Node) -> *Node {
+    base := return_type;
+    while base && base.kind == .UNARY_OPERATION && (cast(*Unary_Operation) base).operation == .POINTER {
+        base = (cast(*Unary_Operation) base).expression;
+    }
+    if !base || !is_dot_binary_op(base) return null;
+
+    path := get_dot_path(cast(*Binary_Operation) base, null);
+    if path.count < 2 || path[0].kind != .IDENTIFIER return null;
+    name := (cast(*Identifier) path[0]).name;
+
+    for arg, index: procedure.arguments {
+        if index >= call.arguments.count break;
+        decl := cast(*Declaration) unwrap_polymorphic_constant(arg);
+        if !decl || decl.kind != .DECLARATION || decl.name != name continue;
+
+        argument := call.arguments[index];
+        if argument.kind == .BINARY_OPERATION && (cast(*Binary_Operation) argument).operation == .ASSIGN return null;
+        start := get_node_type(argument);
+        if !start return null;
+        return get_path_type(array_view(path, 1, path.count - 1), start_type = start);
+    }
+
+    return null;
 }
 
 unwrap_polymorphic_constant :: (node: *Node) -> *Node {
@@ -1869,8 +2114,9 @@ get_dot_path :: (binary_op: *Binary_Operation, from: *Node) -> []*Node {
     return path;
 }
 
-get_path_type :: (path: []*Node, recursion_limit: s16 = 64) -> *Node {
-    current_type: *Node;
+// `start_type`: the type of whatever comes before `path` (path[0] is then a member of it).
+get_path_type :: (path: []*Node, recursion_limit: s16 = 64, start_type: *Node = null) -> *Node {
+    current_type := start_type;
     resolved_nodes: int;
 
     if recursion_limit <= 0 {
@@ -1884,6 +2130,9 @@ get_path_type :: (path: []*Node, recursion_limit: s16 = 64) -> *Node {
     if !enter_resolve() {
         return null;
     }
+
+    saved_bindings := active_bindings;
+    defer active_bindings = saved_bindings;
 
     for node: path {
         if !node break;
@@ -1955,7 +2204,7 @@ get_path_type :: (path: []*Node, recursion_limit: s16 = 64) -> *Node {
                         break;
                     }
 
-                    type := get_block_member_type(_struct.block, identifier, solve_array);
+                    type := member_type(_struct, identifier, solve_array);
                     if !type {
                         // log_error("Failed to get member type for %", identifier.name);
                         break;

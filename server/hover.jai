@@ -61,6 +61,14 @@ location_source_text :: (location: Node.Location) -> string {
 inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
     if depth > 8 return "";
 
+    // A loop variable of `for table` resolves under that table's instance (see bind_declaration).
+    saved_bindings := active_bindings;
+    defer active_bindings = saved_bindings;
+    if bound_declarations.count > 0 {
+        bindings := table_find_pointer(*bound_declarations, decl);
+        if bindings active_bindings = bindings.*;
+    }
+
     type := get_node_type(decl);
     if type {
         name := type_to_string(type);
@@ -111,6 +119,13 @@ inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
 
         parent_type := get_path_type(array_view(path, 0, path.count - 1));
         if !parent_type return "";
+
+        // On an instance (`pair.first` with `pair: Pair(string, int)`), resolve the member under
+        // its bindings: the declared type may be a struct parameter.
+        if get_struct_instance(parent_type) {
+            type := member_type(cast(*Struct) parent_type, cast(*Identifier) last, subscripted);
+            if type return type_to_string(type);
+        }
 
         member = get_member_in(parent_type, cast(*Identifier) last);
     }

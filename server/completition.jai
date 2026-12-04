@@ -252,7 +252,7 @@ add_method_style_completions :: (items: *[..]LSP_Completion_Item, request: LSP_R
             base = (cast(*Unary_Operation) base).expression;
         }
         if !base || base.kind != .IDENTIFIER || (cast(*Identifier) base).name != struct_name continue;
-        if get_node_type(base) != struct_type continue;
+        if declared_struct(get_node_type(base)) != declared_struct(struct_type) continue;
 
         argument := receiver;
         if wants_pointer && !receiver_is_pointer argument = tprint("*%", receiver);

@@ -90,6 +90,6 @@ main :: () {
     table: Table(string, int);
     table_add(*table, "one", 1);
     for table {
-        print("% %\n", it_index, it); // Table(K, V): struct parameters aren't substituted yet.
+        print("% %\n", it_index, it); // Typed in tests/test_generics.py.
     }
 }

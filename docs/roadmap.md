@@ -346,9 +346,26 @@ possible.
   `#if flags & .POINTER` branch that takes an address.
 - [x] Along the way: range loop variables (`for i: 0..n`) are `s64`, and hover infers
   `x := list.names[i]` / `names[i]` when the element type is builtin.
-- [ ] `for table` over `Hash_Table`: the expansion is found, but `it := entry.value` has type
-  `V`, a parameter of the polymorphic struct `Table(K, V)`. Needs struct parameter substitution
-  (see "Polymorphic struct parameters" below).
+- [x] `for table` over `Hash_Table` (`it: Entity`, `it_index: string`, `for *` gives
+  `*Entity`), via polymorphic struct instances below.
+
+## Polymorphic struct parameters
+
+- [x] Members typed with a struct parameter resolve to the instantiation's argument:
+  `pair.second` with `pair: Pair(string, Entity)` is an `Entity`. `Table(string, int)` resolves to
+  a copy of the `Table` Struct node registered in `struct_instances` with its call; members of an
+  instance are resolved with its bindings active (`active_bindings`, `member_type`), and a name
+  resolving to a parameter of a bound struct continues with the argument (positional, named, or
+  the default). Instances live in temp and are reset after every message.
+- [x] Structs nested in a bound struct (`Table.Entry`, `Pool.Slot`) are instances too; nested
+  structs can now see the enclosing struct's parameters at all (constants-only lookups used to
+  skip struct nodes).
+- [x] Aliases (`Entity_Pool :: Pool(Entity)`) and `$T/Table` parameters (via the restriction).
+- [x] Return types through a parameter's members: `table_find_pointer` returns
+  `*table.Value_Type`, which resolves on the call argument's type (`substitute_parameter_path`).
+- [x] Identity checks (`find_for_expansion`, method-style completion) compare `declared_struct`.
+- Not done: polymorphic procedures over struct parameters (`(p: *Pool($T)) -> *T`), and display
+  of instances (hover shows `Table`, not `Table(string, int)`).
 
 ## Next candidates
 
@@ -362,9 +379,8 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 - ~~**Method-style completion**~~ Done: after `x.` on a struct, procedures whose first parameter
   is that struct (or a pointer to it) are offered. Accepting inserts `foo(x, …)` and an
   `additionalTextEdits` entry deletes `x.`, adding `*`/`.*` as needed. Capped at 50 items.
-- **Polymorphic struct parameters**: members typed with a struct parameter (`value: V` in
-  `Table(K, V)`) resolve to the parameter, not the instantiation's argument. Blocks `it` in
-  `for table` and members of `Table(string, int)` values.
+- **Polymorphic procedures over struct parameters**: `(p: *Pool($T)) -> *T` doesn't bind `T`
+  from the argument's instance yet.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
 - **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)

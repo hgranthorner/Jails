@@ -851,6 +851,7 @@ main :: () {
         handle_request(request, body);
 
         reset_temporary_storage();
+        reset_struct_instances(); // Instances live in temp.
         #if MEMORY_DEBUG report_memory_leaks();
     }
 
