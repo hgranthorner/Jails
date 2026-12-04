@@ -171,7 +171,16 @@ pointer_depth :: (expression: *Node, depth := 0) -> int {
         case .PROCEDURE_CALL;
             call := cast(*Procedure_Call) expression;
             if !call.procedure return 0;
-            procedure := get_node_type(call.procedure, stop_at_procedure=true);
+            procedure: *Node;
+            if call.procedure.kind == .IDENTIFIER {
+                // Overloads: take the one the call resolves to (`array_add(*a)` -> `*T`).
+                decls := get_identifier_decls(cast(*Identifier) call.procedure);
+                if decls.count > 1 {
+                    chosen := select_overload_for_call(decls, call);
+                    if chosen procedure = get_node_type(chosen, stop_at_procedure=true);
+                }
+            }
+            if !procedure procedure = get_node_type(call.procedure, stop_at_procedure=true);
             if !procedure || procedure.kind != .PROCEDURE || (cast(*Procedure) procedure).returns.count == 0 return 0;
 
             return_type := (cast(*Procedure) procedure).returns[0].expression;
@@ -202,9 +211,30 @@ type_to_string :: (type: *Node) -> string {
         return "";
     }
 
+    if type.kind == .STRUCT {
+        instance := get_struct_instance(type);
+        if instance return instance_to_string(instance);
+    }
+
     if type.kind == .STRUCT || type.kind == .ENUM || type.kind == .UNION {
         if type.parent && type.parent.kind == .DECLARATION return (cast(*Declaration) type.parent).name;
         return "";
+    }
+
+    // Arrays whose element was resolved to a type node (`[] Entity` from `-> [] T`).
+    if type.kind == .ARRAY_TYPE {
+        array := cast(*Array_Type) type;
+        if array.element_type && (array.element_type.kind == .STRUCT || array.element_type.kind == .ENUM || array.element_type.kind == .UNION) {
+            element := type_to_string(array.element_type);
+            if element.count == 0 return "";
+
+            prefix: Array_Type = array.*;
+            prefix.element_type = null;
+            builder: String_Builder;
+            ast_print(*builder, *prefix);
+            append(*builder, element);
+            return builder_to_string(*builder);
+        }
     }
 
     builder: String_Builder;
@@ -346,4 +376,55 @@ comment_text :: (comment: Comment_Token, path: string) -> string {
     }
 
     return text;
+}
+
+// `Pool(Entity)` for an instance made by `Pool(Entity)` or by `-> Pool(T)` with T bound.
+// Aliases (`Entity_Pool :: Pool(Entity)`) keep their name, nested structs (`Slot`) their own.
+instance_to_string :: (instance: *Struct_Instance) -> string {
+    name := "";
+    if instance.declared.parent && instance.declared.parent.kind == .DECLARATION {
+        name = (cast(*Declaration) instance.declared.parent).name;
+    }
+
+    binding := instance.bindings;
+    if !binding || binding.declared != instance.declared return name;
+
+    call := binding.call;
+    if call.parent && call.parent.kind == .DECLARATION {
+        alias := cast(*Declaration) call.parent;
+        if alias.const && alias.expression == cast(*Node) call return alias.name;
+    }
+
+    saved_bindings, saved_params := active_bindings, active_params;
+    defer { active_bindings = saved_bindings; active_params = saved_params; }
+
+    builder: String_Builder;
+    append(*builder, name);
+    append(*builder, "(");
+    for arg: call.arguments {
+        if it_index > 0 append(*builder, ", ");
+
+        value := arg;
+        if arg.kind == .BINARY_OPERATION && (cast(*Binary_Operation) arg).operation == .ASSIGN {
+            op := cast(*Binary_Operation) arg;
+            if op.left && op.left.kind == .IDENTIFIER {
+                append(*builder, (cast(*Identifier) op.left).name);
+                append(*builder, " = ");
+            }
+            value = op.right;
+        }
+
+        // Type arguments print as their resolved type; values (`4`) as written.
+        text := "";
+        if value && value.kind != .LITERAL {
+            active_bindings = binding.next;
+            active_params = binding.params;
+            resolved := get_node_type(value);
+            if resolved text = type_to_string(resolved);
+        }
+        if text.count == 0 && value text = location_source_text(value.location);
+        append(*builder, text);
+    }
+    append(*builder, ")");
+    return builder_to_string(*builder);
 }

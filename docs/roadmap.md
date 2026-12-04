@@ -364,8 +364,18 @@ possible.
 - [x] Return types through a parameter's members: `table_find_pointer` returns
   `*table.Value_Type`, which resolves on the call argument's type (`substitute_parameter_path`).
 - [x] Identity checks (`find_for_expansion`, method-style completion) compare `declared_struct`.
-- Not done: polymorphic procedures over struct parameters (`(p: *Pool($T)) -> *T`), and display
-  of instances (hover shows `Table`, not `Table(string, int)`).
+- [x] Polymorphic procedures: a call's return type binds the procedure's `$T`s by matching each
+  parameter's declared type against the argument's type (`bind_procedure_parameters`,
+  `active_params`): `$T: Type`, `x: $T`, `[] $T` / `*[..] $T` (any array kind), and
+  `Pool($T)` / `Pair($A, $B)` against instances. Return types `*T`, `[] T`, `[N] T` and `Pool(T)`
+  resolve; instances made under bound names remember them. Covers Basic's `array_add`, `peek`,
+  `peek_pointer`, `pop`, `array_copy`.
+- [x] Type resolution picks the called overload by arity, then leading argument types
+  (`select_overload_for_call`), instead of the first declaration; `x[i]` resolves to the
+  element; a call at the start of a dot path resolves through the call (`f(x).member`).
+- [x] Instances display their arguments: `Pool(Entity)`; aliases keep their name
+  (`Entity_Pool`), nested structs theirs (`Slot`); arrays of resolved elements print
+  (`[1]Entity`).
 
 ## Next candidates
 
@@ -379,8 +389,8 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 - ~~**Method-style completion**~~ Done: after `x.` on a struct, procedures whose first parameter
   is that struct (or a pointer to it) are offered. Accepting inserts `foo(x, …)` and an
   `additionalTextEdits` entry deletes `x.`, adding `*`/`.*` as needed. Capped at 50 items.
-- **Polymorphic procedures over struct parameters**: `(p: *Pool($T)) -> *T` doesn't bind `T`
-  from the argument's instance yet.
+- **Polymorphic gaps**: `x: $T` given `*e` binds `T` without the pointer (get_node_type drops
+  pointer levels); `$T` used only inside another parameter's default isn't bound.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
 - **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)

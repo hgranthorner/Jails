@@ -85,3 +85,51 @@ def return_type_through_parameter_member(s):
     got = inferred_types(s)
     assert got.get("found") == ": *Entity", got
     assert definition_text(s, "found_member") == ("main.jai", "hp: int;")
+
+
+# --- polymorphic procedures ----------------------------------------------------
+
+@test("generics")
+def procedure_parameter_matches_struct_instance(s):
+    # get_item :: (pool: *Pool($T), index: int) -> *T
+    got = inferred_types(s)
+    assert got.get("item_pointer") == ": *Entity", got
+    assert got.get("first") == ": string", got
+    assert got.get("second") == ": Entity", got
+    assert definition_text(s, "call_member") == ("main.jai", "hp: int;")
+
+
+@test("generics")
+def return_type_instantiates_struct(s):
+    # make_pool :: ($T: Type) -> Pool(T)
+    got = inferred_types(s)
+    assert got.get("made_item") == ": Entity", got
+
+
+@test("generics")
+def return_type_array_of_parameter(s):
+    # singleton :: (x: $T) -> [1] T
+    got = inferred_types(s)
+    assert got.get("single_item") == ": Entity", got
+
+
+@test("generics")
+def basic_array_procedures(s):
+    got = inferred_types(s)
+    assert got.get("added") == ": *Entity", got          # array_add :: (array: *[..] $T) -> *T
+    assert got.get("last") == ": Entity", got            # peek :: (array: [] $T) -> T
+    assert got.get("last_pointer") == ": *Entity", got   # peek_pointer :: (array: [] $T) -> *T
+    assert got.get("copied_item") == ": Entity", got     # array_copy :: (array: [] $T) -> [] T
+    assert got.get("popped") == ": Entity", got          # pop :: (array: *[] $T) -> T, given a [..]
+    assert definition_text(s, "peek_member") == ("main.jai", "name: string;")
+
+
+# --- display -------------------------------------------------------------------
+
+@test("generics")
+def instances_display_their_arguments(s):
+    got = inferred_types(s)
+    assert got.get("pool_copy") == ": Pool(Entity)", got
+    assert got.get("made") == ": Pool(Entity)", got
+    assert got.get("aliased_copy") == ": Entity_Pool", got
+    assert got.get("slot") == ": Slot", got

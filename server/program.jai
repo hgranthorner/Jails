@@ -1288,6 +1288,54 @@ select_first_decl :: (decls: []*Declaration, level: int) -> *Declaration {
     return decls[0];
 }
 
+// The overload of a called procedure to take the return type from: one whose parameter count
+// fits the call (defaults and `..T` considered), preferring an exact count, then the most
+// leading argument types that match.
+select_overload_for_call :: (decls: []*Declaration, call: *Procedure_Call) -> *Declaration {
+    best: *Declaration;
+    best_score := -1;
+
+    for decl: decls {
+        procedure: *Procedure;
+        if decl.expression && decl.expression.kind == .PROCEDURE procedure = cast(*Procedure) decl.expression;
+        if !procedure {
+            if !best best = decl;
+            continue;
+        }
+
+        required, variadic := 0, false;
+        for procedure.arguments {
+            d := cast(*Declaration) unwrap_polymorphic_constant(it);
+            if !d || d.kind != .DECLARATION continue;
+            if d.type_inst && d.type_inst.kind == .UNARY_OPERATION && (cast(*Unary_Operation) d.type_inst).operation == .ELLIPSIS {
+                variadic = true;
+            } else if !d.expression {
+                required += 1;
+            }
+        }
+
+        arguments := call.arguments.count;
+        if arguments < required continue;
+        if arguments > procedure.arguments.count && !variadic continue;
+
+        score := 1000;
+        if arguments == procedure.arguments.count && !variadic score += 500;
+        for call_arg, index: call.arguments {
+            if index >= procedure.arguments.count break;
+            if !is_same_type(get_node_type(procedure.arguments[index]), get_node_type(call_arg)) break;
+            score += 1;
+        }
+
+        if score > best_score {
+            best = decl;
+            best_score = score;
+        }
+    }
+
+    if best return best;
+    return decls[0];
+}
+
 MAX_RESOLVE_DEPTH :: 256;
 resolve_depth: int;
 
@@ -1308,11 +1356,12 @@ enter_resolve :: (caller := #scope_caller) -> bool #expand {
 get_node_type :: (root: *Node, solve_array := false, select_decl := select_first_decl, stop_at_procedure := false) -> *Node {
     if !enter_resolve() return null;
 
-    saved_bindings := active_bindings; // Changed below while following struct instances.
-    defer active_bindings = saved_bindings;
+    saved_bindings, saved_params := active_bindings, active_params; // Changed below while following instances.
+    defer { active_bindings = saved_bindings; active_params = saved_params; }
 
     current_node: *Node = root;
     call_for_return: *Procedure_Call; // The call whose callee we're resolving (for polymorphic returns).
+    subscripts := 0;                  // Pending `[i]`s to apply to the array type we reach.
 
     level: int;
     while true {
@@ -1328,6 +1377,18 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
 
         if current_node.kind == .IDENTIFIER {
             ident := cast(*Identifier, current_node);
+
+            // `T` in the return type of `(x: $T) -> T`, bound by the call being resolved.
+            if active_params {
+                param := find_param_binding(ident);
+                if param {
+                    active_bindings = param.type_structs;
+                    active_params = param.type_params;
+                    current_node = param.type;
+                    continue;
+                }
+            }
+
             ident_decls := get_identifier_decls(ident);
 
             if ident_decls.count == 0 {
@@ -1350,7 +1411,11 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
                 return current_node;
             }
 
-            current_node = select_decl(ident_decls, level);
+            if call_for_return && call_for_return.procedure == ident && ident_decls.count > 1 {
+                current_node = select_overload_for_call(ident_decls, call_for_return);
+            } else {
+                current_node = select_decl(ident_decls, level);
+            }
 
             // `Value_Type` inside `Table` while an instance `Table(string, int)` is bound: `int`.
             // The argument belongs to the code outside that instantiation.
@@ -1361,6 +1426,7 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
                 argument := ifx binding then struct_argument(owner, binding.call, param) else null;
                 if argument {
                     active_bindings = binding.next;
+                    active_params = binding.params;
                     current_node = argument;
                 }
             }
@@ -1395,18 +1461,35 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
         if current_node.kind == .ARRAY_SUBSCRIPT {
             array_subscript := cast(*Array_Subscript) current_node;
             current_node = array_subscript.expression;
+            subscripts += 1; // `xs[i]` is an element of whatever `xs` is.
             continue;
         }
 
         if current_node.kind == .ARRAY_TYPE {
             array_type := cast(*Array_Type, current_node);
 
+            if subscripts > 0 {
+                subscripts -= 1;
+                current_node = array_type.element_type;
+                continue;
+            }
+
             if solve_array {
                 current_node = array_type.element_type;
                 continue;
-            } else {
-                return array_type;
             }
+
+            // `-> [] T` of a bound call: resolve the element now, while the binding is active.
+            if (active_params || active_bindings) && array_type.element_type {
+                element := get_node_type(array_type.element_type);
+                if element && element != array_type.element_type {
+                    copy := New(Array_Type,, temp);
+                    copy.* = array_type.*;
+                    copy.element_type = element;
+                    return copy;
+                }
+            }
+            return array_type;
         }
 
         if current_node.kind == .LITERAL {
@@ -1514,6 +1597,10 @@ get_node_type :: (root: *Node, solve_array := false, select_decl := select_first
                     // `-> *table.Value_Type`
                     from_parameter := substitute_parameter_path(proc, call, return_type);
                     if from_parameter return from_parameter;
+
+                    // `(pool: *Pool($T)) -> *T`, `(array: [] $T) -> [] T`, `($T: Type) -> Pool(T)`
+                    params := bind_procedure_parameters(proc, call);
+                    if params active_params = params;
                 }
 
                 current_node = return_type;
@@ -1633,7 +1720,22 @@ Struct_Binding :: struct {
     declared: *Struct;         // The polymorphic struct as declared.
     call: *Procedure_Call;     // `Table(string, int)`
     next: *Struct_Binding;     // Bindings of enclosing instantiations.
+    params: *Param_Binding;    // Procedure parameters the call's arguments may name (`-> Pool(T)`).
 }
+
+// `$T` of a polymorphic procedure, bound by matching a call's arguments to its parameters.
+// Identifiers named `name` inside `procedure`'s header resolve to `type`, which is resolved
+// under the bindings that were active where it came from.
+Param_Binding :: struct {
+    procedure: *Procedure;
+    name: string;
+    type: *Node;
+    type_structs: *Struct_Binding;
+    type_params: *Param_Binding;
+    next: *Param_Binding;
+}
+
+active_params: *Param_Binding;
 
 Struct_Instance :: struct {
     declared: *Struct;         // The struct this is a copy of (`Entry` for an `Entry` instance).
@@ -1648,6 +1750,7 @@ reset_struct_instances :: () {
     table_reset(*struct_instances);
     table_reset(*bound_declarations);
     active_bindings = null;
+    active_params = null;
 }
 
 get_struct_instance :: (node: *Node) -> *Struct_Instance {
@@ -1695,7 +1798,7 @@ instantiate_struct :: (s: *Struct, call: *Procedure_Call) -> *Struct {
     bindings: *Struct_Binding;
     if call && s.polymorphic_arguments.count > 0 {
         bindings = New(Struct_Binding,, temp);
-        bindings.* = .{declared = s, call = call, next = active_bindings};
+        bindings.* = .{declared = s, call = call, next = active_bindings, params = active_params};
     } else if find_struct_binding(active_bindings, s) {
         bindings = active_bindings;
     } else {
@@ -1759,9 +1862,10 @@ instance_parameter_type :: (instance: *Struct_Instance, ident: *Identifier) -> *
         argument := struct_argument(binding.declared, binding.call, param);
         if !argument return null;
 
-        saved := active_bindings;
-        defer active_bindings = saved;
+        saved, saved_params := active_bindings, active_params;
+        defer { active_bindings = saved; active_params = saved_params; }
         active_bindings = binding.next;
+        active_params = binding.params;
         return get_node_type(argument);
     }
 
@@ -1793,6 +1897,132 @@ member_type :: (type: *Struct, ident: *Identifier, solve_array: bool) -> *Node {
     }
 
     return result;
+}
+
+// Bind the `$T`s of `procedure` from `call`: each parameter's declared type is matched against
+// the type of the argument passed for it. Returns the new bindings (prepended to active_params),
+// or null if nothing was bound.
+bind_procedure_parameters :: (procedure: *Procedure, call: *Procedure_Call) -> *Param_Binding {
+    bindings := active_params;
+    bound_any := false;
+
+    bind :: (name: string, type: *Node, structs: *Struct_Binding, params: *Param_Binding) #expand {
+        if !type || !name return;
+        binding := New(Param_Binding,, temp);
+        binding.* = .{procedure = procedure, name = name, type = type, type_structs = structs, type_params = params, next = bindings};
+        bindings = binding;
+        bound_any = true;
+    }
+
+    // `[] $T` against `[..] Entity`, `Pool($T)` against an instance of Pool, `$T` against anything.
+    match :: (pattern: *Node, actual: *Node) #expand {
+        stack: [8] struct { pattern: *Node; actual: *Node; };
+        count := 1;
+        stack[0] = .{pattern, actual};
+        while count > 0 {
+            count -= 1;
+            p := stack[count].pattern;
+            a := stack[count].actual;
+            while p && p.kind == .UNARY_OPERATION && (cast(*Unary_Operation) p).operation == .POINTER {
+                p = (cast(*Unary_Operation) p).expression;
+            }
+            if !p || !a continue;
+
+            if p.kind == {
+                case .POLYMORPHIC_CONSTANT;
+                    poly := cast(*Polymorphic_Constant) p;
+                    if poly.expression && poly.expression.kind == .IDENTIFIER {
+                        bind((cast(*Identifier) poly.expression).name, a, active_bindings, active_params);
+                    }
+
+                case .ARRAY_TYPE;
+                    if a.kind != .ARRAY_TYPE || count >= stack.count continue;
+                    stack[count] = .{(cast(*Array_Type) p).element_type, (cast(*Array_Type) a).element_type};
+                    count += 1;
+
+                case .PROCEDURE_CALL;
+                    pattern_call := cast(*Procedure_Call) p;
+                    instance := get_struct_instance(a);
+                    if !instance || !pattern_call.procedure continue;
+                    if declared_struct(get_node_type(pattern_call.procedure)) != cast(*Node) instance.declared continue;
+                    binding := find_struct_binding(instance.bindings, instance.declared);
+                    if !binding || binding.declared != instance.declared continue;
+
+                    for pattern_arg, index: pattern_call.arguments {
+                        if index >= binding.declared.polymorphic_arguments.count break;
+                        if pattern_arg.kind != .POLYMORPHIC_CONSTANT continue;
+                        poly := cast(*Polymorphic_Constant) pattern_arg;
+                        if !poly.expression || poly.expression.kind != .IDENTIFIER continue;
+                        param := cast(*Declaration) unwrap_polymorphic_constant(binding.declared.polymorphic_arguments[index]);
+                        if !param || param.kind != .DECLARATION continue;
+                        bind((cast(*Identifier) poly.expression).name, struct_argument(binding.declared, binding.call, param), binding.next, binding.params);
+                    }
+            }
+        }
+    }
+
+    positional := 0;
+    for call_arg: call.arguments {
+        // Named argument: `f(x = value)`.
+        argument := call_arg;
+        param_index := -1;
+        if call_arg.kind == .BINARY_OPERATION {
+            op := cast(*Binary_Operation) call_arg;
+            if op.operation == .ASSIGN && op.left && op.left.kind == .IDENTIFIER {
+                name := (cast(*Identifier) op.left).name;
+                for procedure.arguments {
+                    d := cast(*Declaration) unwrap_polymorphic_constant(it);
+                    if d && d.kind == .DECLARATION && d.name == name { param_index = it_index; break; }
+                }
+                argument = op.right;
+            }
+        }
+        if param_index < 0 {
+            param_index = positional;
+            positional += 1;
+        }
+        if param_index >= procedure.arguments.count || !argument continue;
+
+        arg := procedure.arguments[param_index];
+        decl := cast(*Declaration) unwrap_polymorphic_constant(arg);
+        if !decl || decl.kind != .DECLARATION continue;
+
+        // `$T: Type`: the argument is the type.
+        if arg.kind == .POLYMORPHIC_CONSTANT {
+            bind(decl.name, argument, active_bindings, active_params);
+            continue;
+        }
+
+        if !decl.type_inst || !mentions_polymorphic_constant(decl.type_inst) continue;
+        match(decl.type_inst, get_node_type(argument));
+    }
+
+    if !bound_any return null;
+    return bindings;
+}
+
+mentions_polymorphic_constant :: (type: *Node, depth := 0) -> bool {
+    if !type || depth > 8 return false;
+    if type.kind == {
+        case .POLYMORPHIC_CONSTANT; return true;
+        case .UNARY_OPERATION;      return mentions_polymorphic_constant((cast(*Unary_Operation) type).expression, depth + 1);
+        case .ARRAY_TYPE;           return mentions_polymorphic_constant((cast(*Array_Type) type).element_type, depth + 1);
+        case .PROCEDURE_CALL;
+            for (cast(*Procedure_Call) type).arguments if mentions_polymorphic_constant(it, depth + 1) return true;
+    }
+    return false;
+}
+
+// The binding for identifier `ident` if it names a `$T` of a procedure whose header it's in.
+find_param_binding :: (ident: *Identifier) -> *Param_Binding {
+    binding := active_params;
+    while binding {
+        if binding.name == ident.name && binding.procedure.location.file == ident.location.file && contains(binding.procedure.location, ident.location) {
+            return binding;
+        }
+        binding = binding.next;
+    }
+    return null;
 }
 
 // `-> *table.Value_Type` where `table` is a parameter: resolve the path on the type of the call's
@@ -2131,8 +2361,8 @@ get_path_type :: (path: []*Node, recursion_limit: s16 = 64, start_type: *Node = 
         return null;
     }
 
-    saved_bindings := active_bindings;
-    defer active_bindings = saved_bindings;
+    saved_bindings, saved_params := active_bindings, active_params;
+    defer { active_bindings = saved_bindings; active_params = saved_params; }
 
     for node: path {
         if !node break;
@@ -2178,7 +2408,11 @@ get_path_type :: (path: []*Node, recursion_limit: s16 = 64, start_type: *Node = 
                         return null;
                     }
 
-                    current_type = get_node_type(identifier, solve_array, select_first_non_procedure_decl);
+                    if node.kind == .PROCEDURE_CALL {
+                        current_type = get_node_type(node, solve_array);
+                    } else {
+                        current_type = get_node_type(identifier, solve_array, select_first_non_procedure_decl);
+                    }
                     if !current_type {
                         break;
                     }

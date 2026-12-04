@@ -23,6 +23,13 @@ Pool :: struct (T: Type, CAPACITY := 4) {
 }
 
 Entity_Pool :: Pool(Entity);
+
+// Polymorphic procedures over struct parameters.
+get_item :: (pool: *Pool($T), index: int) -> *T { return *pool.slots[index].item; }
+first_of :: (pair: Pair($A, $B)) -> A { return pair.first; }
+second_of :: (pair: Pair($A, $B)) -> B { return pair.second; }
+make_pool :: ($T: Type) -> Pool(T) { result: Pool(T); return result; }
+singleton :: (x: $T) -> [1] T { result: [1] T; result[0] = x; return result; }
 Named_Pair :: Pair(Second = Entity, First = string);
 
 main :: () {
@@ -58,4 +65,29 @@ main :: () {
 
     found := table_find_pointer(*table, "a");
     print("%\n", found.h/*|found_member*/p);
+
+    item_pointer := get_item(*pool, 0);
+    first := first_of(pair);
+    second := second_of(pair);
+    made := make_pool(Entity);
+    made_item := made.slots[0].item;
+    single := singleton(pair_second);
+    single_item := single[0];
+    print("% % % % % %\n", item_pointer, first, second, made_item, single_item, get_item(*pool, 0).h/*|call_member*/p);
+
+    entities: [..] Entity;
+    added := array_add(*entities);
+    last := peek(entities);
+    last_pointer := peek_pointer(entities);
+    copied := array_copy(entities);
+    copied_item := copied[0];
+    print("%\n", peek(entities).na/*|peek_member*/me);
+    popped := pop(*entities);
+    print("% % % % %\n", added, last, last_pointer, copied_item, popped);
+
+    // Display of instances.
+    pool_copy := pool;
+    aliased_copy := aliased;
+    slot := pool.slots[0];
+    print("% % % %\n", pool_copy.count, aliased_copy.count, slot.used, made.count);
 }
