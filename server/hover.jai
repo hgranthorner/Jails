@@ -79,19 +79,50 @@ inferred_type_name :: (decl: *Declaration, depth := 0) -> string {
 
     // get_path_type gives up on members of builtin type (`other.health` where health: int), so
     // look the member up and use its declared type.
+    // Same for an element of such a member, or of a variable: `list.names[i]`, `names[i]`.
     expression := decl.expression;
-    if !expression || expression.kind != .BINARY_OPERATION return "";
-    op := cast(*Binary_Operation) expression;
-    if op.operation != .DOT return "";
+    if !expression return "";
 
-    path := get_dot_path(op, null);
-    if path.count < 2 || path[path.count - 1].kind != .IDENTIFIER return "";
+    subscripted := false;
+    if expression.kind == .ARRAY_SUBSCRIPT {
+        subscripted = true;
+        expression = (cast(*Array_Subscript) expression).expression;
+        if !expression return "";
+    }
 
-    parent_type := get_path_type(array_view(path, 0, path.count - 1));
-    if !parent_type return "";
+    member: *Declaration;
+    if expression.kind == .IDENTIFIER && subscripted {
+        decls := get_identifier_decls(cast(*Identifier) expression);
+        if decls.count > 0 member = decls[0];
+    } else if expression.kind == .BINARY_OPERATION {
+        op := cast(*Binary_Operation) expression;
+        if op.operation != .DOT return "";
 
-    member := get_member_in(parent_type, cast(*Identifier) path[path.count - 1]);
+        path := get_dot_path(op, null);
+        if path.count < 2 return "";
+
+        // `list.names[i]` parses as `list . (names[i])`.
+        last := path[path.count - 1];
+        if last.kind == .ARRAY_SUBSCRIPT && !subscripted {
+            subscripted = true;
+            last = (cast(*Array_Subscript) last).expression;
+        }
+        if !last || last.kind != .IDENTIFIER return "";
+
+        parent_type := get_path_type(array_view(path, 0, path.count - 1));
+        if !parent_type return "";
+
+        member = get_member_in(parent_type, cast(*Identifier) last);
+    }
     if !member return "";
+
+    if subscripted {
+        if !member.type_inst || member.type_inst.kind != .ARRAY_TYPE return "";
+        element := (cast(*Array_Type) member.type_inst).element_type;
+        if !element return "";
+        return type_to_string(element);
+    }
+
     if member.type_inst return type_to_string(member.type_inst);
     if member.expression && !member.const return inferred_type_name(member, depth + 1);
     return "";

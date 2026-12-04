@@ -254,6 +254,7 @@ clear_global_decls_cache :: () {
         free(key,, context.default_allocator);
     }
     table_reset(*global_decls_cache);
+    clear_expansion_iterators_cache();
 }
 
 analyze_files :: () {
@@ -674,14 +675,32 @@ get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *
     saved_skip_node := skip_node;
     defer skip_node = saved_skip_node;
     skip_node = _for;
-    iterator_type := get_node_type(_for.iterator, false);
-    if !iterator_type {
-        return;
-    }
 
     element_type: *Node;
 
-    if iterator_type.kind == {
+    // `for i: 0..n`: the value is an integer.
+    is_range := _for.iterator && _for.iterator.kind == .BINARY_OPERATION && (cast(*Binary_Operation) _for.iterator).operation == .RANGE;
+
+    iterator_type: *Node;
+    if is_range {
+        element_type = *s64_node;
+    } else {
+        iterator_type = get_node_type(_for.iterator, false);
+        if !iterator_type {
+            return;
+        }
+    }
+    it_source, it_index_source: *Declaration; // What a for_expansion binds as `it` / `it_index`.
+
+    if iterator_type if iterator_type.kind == {
+        case .STRUCT;
+            expansion := find_for_expansion(_for, cast(*Struct) iterator_type);
+            if expansion {
+                iterators := get_expansion_iterators(expansion);
+                it_source = pick_expansion_iterator(iterators.it, _for.by_pointer);
+                it_index_source = pick_expansion_iterator(iterators.it_index, false);
+            }
+
         case .ARRAY_TYPE;
             array_type := cast(*Array_Type) iterator_type;
             if !array_type.element_type {
@@ -724,7 +743,12 @@ get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *
         it_index_decl.location = index_identifier.location;
     }
 
-    if _for.by_pointer {
+    if it_source {
+        // The macro's own `it := ...` resolves in the macro's scope (its parents are intact).
+        // It already accounts for `for *` (via `flags & .POINTER`), so don't wrap it again.
+        it_declaration.type_inst = it_source.type_inst;
+        it_declaration.expression = it_source.expression;
+    } else if _for.by_pointer {
         pointer_wrapper := New(Unary_Operation);
         pointer_wrapper.operation = .POINTER;
         pointer_wrapper.expression = element_type;
@@ -733,8 +757,111 @@ get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *
         it_declaration.type_inst = element_type;
     }
 
+    if it_index_source {
+        it_index_decl.type_inst = it_index_source.type_inst;
+        it_index_decl.expression = it_index_source.expression;
+    }
+
     if name.count == 0 || it_declaration.name == name array_add(decls, it_declaration);
     if name.count == 0 || it_index_decl.name == name array_add(decls, it_index_decl);
+}
+
+// The for_expansion macro used by `for x` when x is a struct: the visible `for_expansion` (or
+// the `for :name x` expander) whose first parameter is that struct, or a pointer to it.
+find_for_expansion :: (_for: *For, struct_type: *Struct) -> *Procedure {
+    candidates: []*Declaration;
+    if _for.expansion && _for.expansion.kind == .IDENTIFIER {
+        candidates = get_identifier_decls(cast(*Identifier) _for.expansion);
+    } else {
+        file := get_file(_for.location.file);
+        if !file return null;
+        candidates = get_declarations(file, null, null, "for_expansion");
+    }
+
+    for decl: candidates {
+        if !decl.expression || decl.expression.kind != .PROCEDURE continue;
+        procedure := cast(*Procedure) decl.expression;
+        if procedure.arguments.count == 0 continue;
+
+        first := unwrap_polymorphic_constant(procedure.arguments[0]);
+        if !first || first.kind != .DECLARATION continue;
+        base := (cast(*Declaration) first).type_inst;
+        if base && base.kind == .UNARY_OPERATION && (cast(*Unary_Operation) base).operation == .POINTER {
+            base = (cast(*Unary_Operation) base).expression;
+        }
+        // `table: *$T/Table`: match on the restriction.
+        if base && base.kind == .POLYMORPHIC_CONSTANT base = (cast(*Polymorphic_Constant) base).restriction;
+        if !base continue;
+
+        if get_node_type(base) == struct_type return procedure;
+    }
+
+    return null;
+}
+
+// Declarations a for_expansion binds as `it` and `it_index`: locals named in
+// `#scope_bind(iterators)(it, it_index)` (Jai 0.3.001), or backticked `` `it := ...`` (older).
+// There can be several, e.g. one per branch of `#if flags & .POINTER`.
+Expansion_Iterators :: struct {
+    it: [..]*Declaration;
+    it_index: [..]*Declaration;
+}
+
+// Per macro; holds AST pointers, so cleared with global_decls_cache.
+expansion_iterators_cache: Table(*Procedure, Expansion_Iterators);
+
+get_expansion_iterators :: (procedure: *Procedure) -> Expansion_Iterators {
+    cached := table_find_pointer(*expansion_iterators_cache, procedure);
+    if cached return cached.*;
+
+    push_allocator(context.default_allocator);
+
+    result: Expansion_Iterators;
+    file := get_file(procedure.location.file);
+    if file && procedure.body {
+        body := procedure.body.location;
+
+        // Which of `it` / `it_index` the macro hands over with #scope_bind.
+        binds_it, binds_it_index: bool;
+        for node: file.nodes {
+            if node.kind != .DIRECTIVE_SCOPE_BIND || !contains(body, node.location) continue;
+            for name: (cast(*Directive_Scope_Bind) node).names {
+                if name.kind != .IDENTIFIER continue;
+                if (cast(*Identifier) name).name == "it"       binds_it = true;
+                if (cast(*Identifier) name).name == "it_index" binds_it_index = true;
+            }
+        }
+
+        for node: file.nodes {
+            if node.kind != .DECLARATION || !contains(body, node.location) continue;
+            decl := cast(*Declaration) node;
+            if decl.const continue;
+            if decl.name == "it"       && (decl.backticked || binds_it)       array_add(*result.it, decl);
+            if decl.name == "it_index" && (decl.backticked || binds_it_index) array_add(*result.it_index, decl);
+        }
+    }
+
+    table_set(*expansion_iterators_cache, procedure, result);
+    return result;
+}
+
+clear_expansion_iterators_cache :: () {
+    for expansion_iterators_cache {
+        array_free(it.it,, context.default_allocator);
+        array_free(it.it_index,, context.default_allocator);
+    }
+    table_reset(*expansion_iterators_cache);
+}
+
+// `for *` wants the candidate that takes an address (`it := *entry.value`), plain `for` the other.
+pick_expansion_iterator :: (candidates: []*Declaration, by_pointer: bool) -> *Declaration {
+    for candidates {
+        is_pointer := pointer_depth(it.expression) > 0;
+        if it.type_inst is_pointer = it.type_inst.kind == .UNARY_OPERATION && (cast(*Unary_Operation) it.type_inst).operation == .POINTER;
+        if is_pointer == by_pointer return it;
+    }
+    if candidates.count > 0 return candidates[0];
+    return null;
 }
 
 skip_node: *Node;

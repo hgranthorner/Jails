@@ -336,6 +336,19 @@ possible.
   `push_context,defer_pop(s)`, `return,invoker`, and `#compiler "name"`. The stdlib (Basic,
   Hash_Table, ...) parses without errors again.
 - [x] Jails' own backticked `defer` (`enter_resolve`) moved to `defer,scope(#scope_caller)`.
+- [x] Navigation, hover and references work inside the new syntax (names in `#scope_ident(x)`,
+  `#scope_bind(s)(a, b)`, `defer,scope(s)`, `#insert,scope(s)`). `Scope` is a builtin type
+  (semantic tokens, completion), and hover prints `#scope_caller` defaults.
+- [x] for_expansion loop variables: `for x` over a struct finds the matching `for_expansion` (or
+  the `for :name` expander) and types `it`/`it_index` from what it binds, via
+  `#scope_bind(iterators)(it, it_index)` or backticked `` `it := ...`` (`find_for_expansion`,
+  `get_expansion_iterators`, cleared with `global_decls_cache`). `for *` picks the
+  `#if flags & .POINTER` branch that takes an address.
+- [x] Along the way: range loop variables (`for i: 0..n`) are `s64`, and hover infers
+  `x := list.names[i]` / `names[i]` when the element type is builtin.
+- [ ] `for table` over `Hash_Table`: the expansion is found, but `it := entry.value` has type
+  `V`, a parameter of the polymorphic struct `Table(K, V)`. Needs struct parameter substitution
+  (see "Polymorphic struct parameters" below).
 
 ## Next candidates
 
@@ -349,6 +362,9 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 - ~~**Method-style completion**~~ Done: after `x.` on a struct, procedures whose first parameter
   is that struct (or a pointer to it) are offered. Accepting inserts `foo(x, …)` and an
   `additionalTextEdits` entry deletes `x.`, adding `*`/`.*` as needed. Capped at 50 items.
+- **Polymorphic struct parameters**: members typed with a struct parameter (`value: V` in
+  `Table(K, V)`) resolve to the parameter, not the instantiation's argument. Blocks `it` in
+  `for table` and members of `Table(string, int)` values.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
 - **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)

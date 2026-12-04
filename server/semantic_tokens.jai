@@ -176,7 +176,7 @@ classify :: (decl: *Declaration) -> Semantic_Token_Type, Semantic_Token_Modifier
 
 BUILTIN_TYPE_NAMES :: string.[
     "int", "s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64",
-    "float", "float32", "float64", "bool", "string", "void", "Type", "Any", "Code",
+    "float", "float32", "float64", "bool", "string", "void", "Type", "Any", "Code", "Scope",
 ];
 
 is_builtin_type_name :: (name: string) -> bool {

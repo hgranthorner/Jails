@@ -580,7 +580,7 @@ add_basic_keywords :: (completions: *[..]LSP_Completion_Item) {
     array_add(completions, .{label="enum_flags", insertText="enum_flags", kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
 
     // Keywords and builtins that were missing.
-    for string.["while", "defer", "xx", "ifx", "union", "push_context", "it", "it_index", "null", "true", "false", "void", "Type", "Code", "no_inline", "operator", "interface"] {
+    for string.["while", "defer", "xx", "ifx", "union", "push_context", "it", "it_index", "null", "true", "false", "void", "Type", "Code", "Scope", "no_inline", "operator", "interface"] {
         array_add(completions, .{label=it, insertText=it, kind=cast(u8) LSP_Completion_Item.Kind.Keyword});
     }
     for string.["size_of", "type_of", "type_info", "initializer_of", "is_constant", "cast", "align_of"] {

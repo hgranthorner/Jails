@@ -26,6 +26,10 @@ Added in this fork:
 - Inlay hints with inferred types for `x := ...` (and optional parameter names)
 - Call hierarchy (incoming / outgoing calls)
 - Quick fix: add the missing `#import` for an undeclared identifier
+- Jai beta 0.3.001 scopes: the `#scope_*` directives, `#scope_bind`, `defer,scope(...)`,
+  `push_context,defer_pop(...)` and `return,invoker` parse, and loop variables of
+  `for_expansion`s are typed from what they bind (`#scope_bind(iterators)(it, it_index)` or
+  backticked `` `it ``)
 - Picks up file changes made outside the editor and reloads `jails.json` when it changes
 - Richer completion: signatures and docs, named arguments, struct literal members, `context`,
   method-style calls (`x.foo` → `foo(x, …)`), and filtering of very large result lists
