@@ -365,3 +365,39 @@ def emptied_document_uses_editor_text_not_disk(s):
     assert s.doc("shapes.jai").text == ""
     names = [x["name"] for x in s.request("workspace/symbol", {"query": "area"})]
     assert "area" not in names, names  # The disk copy still defines it; the editor's doesn't.
+
+
+# --- completion through a named module import (Math :: #import "Math") --------
+
+@test("basic")
+def completion_of_aliased_module_procedure(s):
+    got = labels(s.request("textDocument/completion", s.at("main.jai", "module_abs")))
+    assert "abs" in got, got[:50]
+
+
+def complete_typed_text(s, text):
+    """Type `text` on a fresh line at the top of main's body and complete at its end."""
+    d = s.open("main.jai")
+    line = next(i for i, l in enumerate(d.text.split("\n")) if l.startswith("main :: ()")) + 1
+    s.edit("main.jai", {"line": line, "character": 0}, {"line": line, "character": 0}, "    " + text + "\n")
+    return labels(s.request("textDocument/completion",
+        {"textDocument": {"uri": d.uri}, "position": {"line": line, "character": 4 + len(text)}}))
+
+
+@test("basic", fresh=True)
+def completion_of_aliased_module_after_bare_dot(s):
+    got = complete_typed_text(s, "Math.")
+    for want in ("abs", "PI", "Vector2"):
+        assert want in got, "%s not in %s" % (want, got[:50])
+
+
+@test("basic", fresh=True)
+def completion_of_aliased_module_with_partial_name(s):
+    got = complete_typed_text(s, "Math.ab")
+    assert "abs" in got, got[:50]
+
+
+@test("basic", fresh=True)
+def completion_of_aliased_module_in_expression(s):
+    got = complete_typed_text(s, "x := Math.ab")
+    assert "abs" in got, got[:50]

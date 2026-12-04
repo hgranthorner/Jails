@@ -46,6 +46,7 @@ main :: () {
 
     print("% % %\n", player.hea/*|member*/lth, total, a);
     print("%\n", Ma/*|module_alias*/th.PI);
+    print("%\n", Math.ab/*|module_abs*/s(-3));
     pri/*|hover_print*/nt("%\n", pla/*|local*/yer);
     print("%\n", /*|use_area*/area(rect));
 }

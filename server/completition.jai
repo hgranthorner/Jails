@@ -325,6 +325,17 @@ handle_dot_completitions :: (request: LSP_Request_Message_Completion, cursor_nod
         return false;
     }
 
+    // `Math.ab|s(x)` / `a.ite|ms[0]`: the identifier is the callee of a call (or the base of a
+    // subscript) on the right of the dot. Complete as if the call weren't there.
+    if cursor_node.kind == .IDENTIFIER && cursor_node.parent {
+        parent := cursor_node.parent;
+        if parent.kind == .PROCEDURE_CALL && (cast(*Procedure_Call) parent).procedure == cursor_node {
+            cursor_node = parent;
+        } else if parent.kind == .ARRAY_SUBSCRIPT && (cast(*Array_Subscript) parent).expression == cursor_node {
+            cursor_node = parent;
+        }
+    }
+
     op: *Binary_Operation;
     if is_dot_binary_op(cursor_node) {
         op = cast(*Binary_Operation) cursor_node;
