@@ -105,7 +105,7 @@ add_fold :: (ranges: *[..]Fold, start: int, end: int, kind := "") {
 
 own_line :: (file: *Program_File, comment: Comment_Token) -> bool {
     line := get_line_text(file.content, file.line_starts, comment.l0);
-    return trim(slice(line, 0, min(comment.c0, line.count))).count == 0;
+    return trim(slice(line, 0, min(cast(int) comment.c0, line.count))).count == 0;
 }
 
 is_import :: (node: *Node) -> bool {

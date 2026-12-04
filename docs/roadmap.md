@@ -238,8 +238,8 @@ server is allowed to send requests, so it has no progress.
 
 ### [-] 3.4 Diagnostics while typing (deferred)
 Syntax errors on `didChange` need the parser in `modules/jai_parser` to collect errors instead
-of calling `log_error`. That submodule is upstream (`SogoCZE/jai_parser`) and we can't push to
-it from here. Revisit if/when we fork it or upstream accepts a change.
+of calling `log_error`. The submodule now tracks the fork `hgranthorner/jai_parser`, so this is
+unblocked.
 
 ---
 
@@ -325,14 +325,26 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
 - [ ] Lexer memory (upstream, see `docs/upstream_issues.md`): ~55-75 bytes retained per source
   byte. This is the bulk of the remaining memory.
 
+## Jai beta 0.3.001 (first-class scopes)
+
+`modules/jai_parser` now points at the fork `hgranthorner/jai_parser`, so parser changes are
+possible.
+
+- [x] Parser updated to upstream (dotless array literals, `s32` token positions) plus the 0.3.001
+  syntax: `#scope_current/caller/ident/arguments/returns/constants/body/parent/make`
+  (`Directive_Get_Scope`), `#scope_bind(s)(names)` (`Directive_Scope_Bind`), `defer,scope(s)`,
+  `push_context,defer_pop(s)`, `return,invoker`, and `#compiler "name"`. The stdlib (Basic,
+  Hash_Table, ...) parses without errors again.
+- [x] Jails' own backticked `defer` (`enter_resolve`) moved to `defer,scope(#scope_caller)`.
+
 ## Next candidates
 
 Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
 
 - **Report upstream bugs**: written up, ready to file, in `docs/upstream_issues.md` (lexer
   memory, `convert_operator_to_level`, jaison surrogate pairs).
-- **3.4 diagnostics while typing**: needs the parser to collect errors instead of logging them,
-  so it needs a fork of `jai_parser` or an upstream change.
+- **3.4 diagnostics while typing**: needs the parser to collect errors instead of logging them
+  (possible now that `jai_parser` is our fork).
 - ~~**`using` modifiers**~~ `only`/`except` are done (`apply_using_filter`, `using_hides`); `map` and global-scope `using` remain.
 - ~~**Method-style completion**~~ Done: after `x.` on a struct, procedures whose first parameter
   is that struct (or a pointer to it) are offered. Accepting inserts `foo(x, …)` and an

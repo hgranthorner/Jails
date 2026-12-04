@@ -120,7 +120,7 @@ You can create a config file `jails.json` inside your project root to specify:
 Compile server with `jai build.jai` or compile and run test VSCode with preinstalled LSP with `jai build.jai - -vscode`.
 
 ## Dependencies
-- [jai_parser](https://github.com/SogoCZE/jai_parser)
+- [jai_parser](https://github.com/hgranthorner/jai_parser) (fork of [SogoCZE/jai_parser](https://github.com/SogoCZE/jai_parser))
 - [Jaison](https://github.com/rluba/jaison)
 - [Jai unicode](https://github.com/rluba/jai-unicode)
 - [Tracy](https://github.com/rluba/jai-tracy) (profiling)

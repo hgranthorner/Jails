@@ -243,7 +243,7 @@ doc_comment_for :: (target: *Node) -> string {
     // Trailing comment: `health: int; // Hit points`.
     for comment: file.comments {
         if comment.l0 == location.l1 && comment.c0 >= location.c1 {
-            return comment_text(comment);
+            return comment_text(comment, location.file);
         }
         if comment.l0 > location.l1 break;
     }
@@ -270,19 +270,19 @@ doc_comment_for :: (target: *Node) -> string {
     // The comment block must be on its own lines, not trailing code above.
     first_comment := file.comments[first];
     line_before_comment := get_line_text(file.content, file.line_starts, first_comment.l0);
-    if trim(slice(line_before_comment, 0, min(first_comment.c0, line_before_comment.count))).count > 0 return "";
+    if trim(slice(line_before_comment, 0, min(cast(int) first_comment.c0, line_before_comment.count))).count > 0 return "";
 
     builder: String_Builder;
     for first..index {
         if it > first append(*builder, "\n");
-        append(*builder, comment_text(file.comments[it]));
+        append(*builder, comment_text(file.comments[it], location.file));
     }
     return builder_to_string(*builder);
 }
 
-comment_text :: (comment: Comment_Token) -> string {
+comment_text :: (comment: Comment_Token, path: string) -> string {
     location: Node.Location;
-    location.file = comment.file;
+    location.file = path;
     location.l0 = comment.l0;
     location.c0 = comment.c0;
     location.l1 = comment.l1;

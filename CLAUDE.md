@@ -146,9 +146,11 @@ todo.md               older language-support todo list
   generic `JSON_Value`/`JSON_Object` (see `folding.jai`).
 - New features go in their own `server/<feature>.jai`, `#load`ed from `main.jai`. Reuse the
   resolution helpers in `program.jai` instead of writing new lookups.
-- **Don't modify `modules/*` submodules.** They track upstream repos we can't push to
-  (`jai_parser` is `SogoCZE/jai_parser`). If a feature needs a parser change, stop and raise it
-  with the user.
+- **Don't modify `modules/*` submodules**, except `jai_parser`. jaison, unicode_utils and tracy
+  track upstream repos we can't push to. `jai_parser` tracks the fork
+  `hgranthorner/jai_parser` (upstream is `SogoCZE/jai_parser`, set as the `upstream` remote).
+  Parser changes are committed in the submodule on its `main` and pushed to the fork, then the
+  submodule pointer is bumped in the Jails commit that needs them. Push only when the user asks.
 - Style: 4-space indent, LF, trailing newline (`.editorconfig`). Match the surrounding code:
   `snake_case` procs, `Title_Case` types, `LSP_` prefix for protocol structs.
 - Don't bump `VERSION` in `main.jai` unless asked.
