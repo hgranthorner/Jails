@@ -255,6 +255,7 @@ clear_global_decls_cache :: () {
     }
     table_reset(*global_decls_cache);
     clear_expansion_iterators_cache();
+    reset_call_type_cache();
 }
 
 analyze_files :: () {
@@ -493,7 +494,12 @@ get_node_by_location :: (file: *Program_File, location: Node.Location, filter: N
 }
 
 get_file_links :: (file: *Program_File) -> [..]Linked_File {
+    // Only the result goes in the caller's allocator (the file's analysis pool). The search's
+    // scratch arrays go in temp: freeing them in a pool does nothing, and on a project load they
+    // came to ~9.5MB that stayed until the next re-analysis.
     linked_files: [..]Linked_File;
+    linked_files.allocator = context.allocator;
+    push_allocator(temp);
 
     files_that_load_this_file := get_files_that_load(file);
     defer array_free(files_that_load_this_file);
@@ -1353,7 +1359,30 @@ enter_resolve :: (caller := #scope_caller) -> bool #expand {
     return true;
 }
 
+// Types of calls resolved in the current message. Overload selection and `$T` binding resolve
+// every argument of a call, so without this, nested calls (`f(f(f(1)))`) were exponential in
+// depth. Only context-free resolutions are cached (no instance or `$T` bindings, no for-loop
+// skip, default options). Reset after every message and whenever ASTs change.
+call_type_cache: Table(*Node, *Node);
+
+reset_call_type_cache :: () {
+    table_reset(*call_type_cache);
+}
+
 get_node_type :: (root: *Node, solve_array := false, select_decl := select_first_decl, stop_at_procedure := false) -> *Node {
+    cacheable := root && root.kind == .PROCEDURE_CALL && !solve_array && !stop_at_procedure && select_decl == select_first_decl && !active_bindings && !active_params && !skip_node;
+    if !cacheable return get_node_type_uncached(root, solve_array, select_decl, stop_at_procedure);
+
+    cached := table_find_pointer(*call_type_cache, root);
+    if cached return cached.*;
+
+    result := get_node_type_uncached(root);
+    if !call_type_cache.allocator.proc call_type_cache.allocator = context.default_allocator;
+    table_set(*call_type_cache, root, result);
+    return result;
+}
+
+get_node_type_uncached :: (root: *Node, solve_array := false, select_decl := select_first_decl, stop_at_procedure := false) -> *Node {
     if !enter_resolve() return null;
 
     saved_bindings, saved_params := active_bindings, active_params; // Changed below while following instances.
@@ -1747,6 +1776,7 @@ bound_declarations: Table(*Declaration, *Struct_Binding); // Synthesized loop va
 active_bindings: *Struct_Binding;
 
 reset_struct_instances :: () {
+    reset_call_type_cache(); // May hold instances.
     table_reset(*struct_instances);
     table_reset(*bound_declarations);
     active_bindings = null;

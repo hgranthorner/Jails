@@ -30,6 +30,11 @@ first_of :: (pair: Pair($A, $B)) -> A { return pair.first; }
 second_of :: (pair: Pair($A, $B)) -> B { return pair.second; }
 make_pool :: ($T: Type) -> Pool(T) { result: Pool(T); return result; }
 singleton :: (x: $T) -> [1] T { result: [1] T; result[0] = x; return result; }
+
+// Overloads: each nested call resolves its arguments to pick one.
+pick :: (x: int) -> int { return x; }
+pick :: (x: float) -> float { return x; }
+pick :: (x: string) -> string { return x; }
 Named_Pair :: Pair(Second = Entity, First = string);
 
 main :: () {
@@ -84,6 +89,9 @@ main :: () {
     print("%\n", peek(entities).na/*|peek_member*/me);
     popped := pop(*entities);
     print("% % % % %\n", added, last, last_pointer, copied_item, popped);
+
+    deep := pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(pick(1))))))))))))))));
+    print("%\n", deep);
 
     // Display of instances.
     pool_copy := pool;

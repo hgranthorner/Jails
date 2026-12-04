@@ -133,3 +133,14 @@ def instances_display_their_arguments(s):
     assert got.get("made") == ": Pool(Entity)", got
     assert got.get("aliased_copy") == ": Entity_Pool", got
     assert got.get("slot") == ": Slot", got
+
+
+@test("generics")
+def nested_overloaded_calls_stay_fast(s):
+    # Overload selection resolves every argument; without caching call types per message this
+    # was exponential in nesting depth (16 levels of a 3-way overload took over a minute).
+    import time
+    start = time.time()
+    got = inferred_types(s)
+    assert got.get("deep") == ": int", got
+    assert time.time() - start < 2, time.time() - start

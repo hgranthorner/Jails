@@ -322,6 +322,17 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
 - [x] Named global lookups are cached until the next parse/analysis (`global_decls_cache`).
   Semantic tokens after an edit: 145 -> 85ms on `program.jai`; repeat requests ~30ms.
 - [x] A jails.json reload no longer allocates the config in request temp storage.
+- [x] Nested calls were exponential in depth after overload selection and `$T` binding started
+  resolving every argument (16 levels of a 3-way overload: 76s). Call types are now cached for
+  the rest of the message when resolved without instance/`$T` bindings (`call_type_cache`):
+  0.1ms.
+- [x] `get_file_links` ran with the file's analysis pool as the allocator, so the search's
+  scratch arrays (freed into a pool: no-op) piled up until the next re-analysis. Scratch now
+  goes in temp. Steady-state footprint editing `program.jai`: 114 -> 109MB.
+- Checked (release build, Dec 2026): no growth over 400 edit rounds on a copy of Jails (footprint
+  flat after warm-up); smoke run of 26.9k requests with none over 50ms; after an edit,
+  re-analysis ~4ms, semantic tokens ~12ms, completion ~2ms on `program.jai`; initialize plus
+  parsing Basic/Compiler/Hash_Table/String ~30-120ms.
 - [ ] Lexer memory (upstream, see `docs/upstream_issues.md`): ~55-75 bytes retained per source
   byte. This is the bulk of the remaining memory.
 
@@ -393,10 +404,9 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
   pointer levels); `$T` used only inside another parameter's default isn't bound.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
-- **Performance**: the first `didOpen` of a file that imports big modules (e.g. `Compiler`)
-  costs ~1–2s while those modules are parsed for the first time. Edits after that take
-  5–50ms. `get_file_links` is still a per-candidate graph search, which could become a single
-  traversal if projects get bigger.
+- **Performance**: `get_file_links` is still a per-candidate graph search (quadratic in the
+  number of files per analysis), which could become a single traversal if projects get bigger.
+  Parsing big imports is ~100ms in a release build (it was ~1-2s in older notes, likely debug).
 
 ## Out of scope for now
 - **Formatting** — needs a real Jai formatter; not something to bolt on here.
