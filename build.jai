@@ -1,8 +1,6 @@
 #run {
     set_build_options_dc(.{do_output=false});
 
-    make_directory_if_it_does_not_exist("./bin/");
-
     root_options := get_build_options();
     args := root_options.compile_time_command_line;
 	import_path: [..] string;
@@ -14,6 +12,11 @@
     very_debug := array_find(args, "-very-debug");
     release := array_find(args, "-release");
 
+    // Release builds go to dist/ so that debug builds (and tests/run.py, which builds first)
+    // never replace the binary an editor is using.
+    output_path := ifx release then "./dist" else "./bin";
+    make_directory_if_it_does_not_exist(output_path);
+
     ok: bool;
 
     // Server
@@ -23,7 +26,7 @@
         options := get_build_options(w);
         copy_commonly_propagated_fields(get_build_options(), *options);
         options.output_executable_name = "jails";
-        options.output_path = "./bin";
+        options.output_path = output_path;
         options.import_path = import_path;
 
         if !release && CPU == .X64 {
@@ -82,7 +85,7 @@
         vscode_path: string;
 
         if OS == .WINDOWS {
-            copy_file("bin/jails.exe", "vscode_extension/out/jails-win32-x64.exe");
+            copy_file(tprint("%/jails.exe", output_path), "vscode_extension/out/jails-win32-x64.exe");
             username, ok := get_username();
             if !ok {
                 log_error("Cannot resolve Windows username. Cannot launch vscode.");
@@ -96,7 +99,7 @@
         }
 
         if OS == .MACOS {
-            copy_file("bin/jails", "vscode_extension/out/jails-darwin-arm64");
+            copy_file(tprint("%/jails", output_path), "vscode_extension/out/jails-darwin-arm64");
             vscode_path = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
         }
 

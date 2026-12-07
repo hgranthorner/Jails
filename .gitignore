@@ -6,6 +6,7 @@ out/
 # Jai
 .build/
 bin/
+dist/
 
 # Mac
 .DS_Store

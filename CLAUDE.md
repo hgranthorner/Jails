@@ -20,7 +20,7 @@ off steps as they land.
 
 ```sh
 jai build.jai                 # debug build -> bin/jails (~2s)
-jai build.jai - -release      # optimized build
+jai build.jai - -release      # optimized build -> dist/jails (never replaces bin/jails)
 jai build.jai - -very-debug   # extra checks
 jai build.jai - -vscode       # build + launch VS Code with the dev extension (macOS/Windows)
 ```

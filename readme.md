@@ -84,7 +84,7 @@ if found  child_options.output_type = .NO_OUTPUT;
 This repo uses git submodules. Clone it using `git clone --recurse-submodules`.
 
 ### Building
-Compile the release version of the server with `jai build.jai - -release`. Jails binary will be generated in the `bin` folder.
+Compile the release version of the server with `jai build.jai - -release`. The binary is written to `dist/` (debug builds, `jai build.jai`, go to `bin/`, so rebuilding or running the tests never replaces the release binary your editor uses).
 
 ### VS Code
 Jails for VS Code can be downloaded from [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ApparentlyStudio.jails) or you can build it yourself. The Marketplace extension ships the original upstream server, not this fork; build it yourself to get the changes here. The prebuilt version supports x64 Windows and ARM64 MacOS at the moment.
@@ -93,7 +93,7 @@ Jails for VS Code can be downloaded from [VS Code Marketplace](https://marketpla
 
 1. Make sure this repo is your working directory (e.g. `cd Jails`).
 2. Run `npm install --global @vscode/vsce` to install the Visual Studio Code Extension Manager.
-3. Run `jai build.jai - -release` to build the binary.
+3. Run `jai build.jai - -release` to build the binary (into `dist/`, which the pack scripts copy from).
 4. Run `cd vscode_extension` to enter the subdirectory `vscode_extension`.
 5. Run `npm install` to install npm dependencies.
 6. Run `npm run compile` to generate an extension bundle.
