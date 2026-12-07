@@ -401,3 +401,64 @@ def completion_of_aliased_module_with_partial_name(s):
 def completion_of_aliased_module_in_expression(s):
     got = complete_typed_text(s, "x := Math.ab")
     assert "abs" in got, got[:50]
+
+
+@test("basic", fresh=True)
+def import_completion_labels_survive_many_modules(s):
+    # The #import completion visitor kept File_Visit_Info strings without copying them; visit_files
+    # reuses those buffers, so with enough local modules labels turned into garbage bytes (invalid
+    # UTF-8 that broke the client).
+    import os
+    for n in range(40):
+        os.makedirs(os.path.join(s.fixture.root, "modules", "Mod%d" % n), exist_ok=True)
+        with open(os.path.join(s.fixture.root, "modules", "Mod%d" % n, "module.jai"), "w") as f:
+            f.write("value :: %d;\n" % n)
+    d = s.open("main.jai")
+    line = next(i for i, l in enumerate(d.text.split("\n")) if l.startswith('Math :: #import "Math"'))
+    got = labels(s.request("textDocument/completion", {"textDocument": {"uri": d.uri}, "position": {"line": line, "character": 18}}))
+    bad = [l for l in got if not l or not all(32 < ord(ch) < 127 for ch in l)]
+    assert not bad, bad[:5]
+    for n in range(40):
+        assert "Mod%d" % n in got, ("Mod%d" % n, got[:20])
+
+
+@test("basic", fresh=True)
+def editing_a_dependency_reanalyzes_its_dependents(s):
+    # main.jai imports Helpers (whose module.jai #loads part.jai) and #loads shapes.jai. When an
+    # edit to part.jai or shapes.jai adds a #load, main.jai has to be re-analyzed (its linked
+    # files change), or the newly loaded file's declarations stay invisible there.
+    import os
+    helpers = os.path.join(s.fixture.root, "modules", "Helpers")
+    os.makedirs(helpers, exist_ok=True)
+    files = {
+        os.path.join(helpers, "module.jai"): '#load "part.jai";\n',
+        os.path.join(helpers, "part.jai"): "helper_one :: () -> int { return 1; }\n",
+        os.path.join(helpers, "extra.jai"): "helper_three :: () -> int { return 3; }\n",
+        os.path.join(s.fixture.root, "more_shapes.jai"): "shape_count :: () -> int { return 4; }\n",
+    }
+    for path, text in files.items():
+        with open(path, "w") as f:
+            f.write(text)
+
+    d = s.open("main.jai")
+    s.edit("main.jai", {"line": 0, "character": 0}, {"line": 0, "character": 0}, '#import "Helpers";\n')
+
+    def global_completions():
+        end = len(d.text.split("\n")) - 1
+        return labels(s.request("textDocument/completion", {"textDocument": {"uri": d.uri}, "position": {"line": end, "character": 0}}))
+
+    got = global_completions()
+    assert "helper_one" in got and "helper_three" not in got, got[:80]
+
+    # Through the import: part.jai now loads extra.jai.
+    part_uri = "file://" + os.path.realpath(os.path.join(helpers, "part.jai"))
+    s.client.notify("textDocument/didOpen", {"textDocument": {"uri": part_uri, "languageId": "jai", "version": 1,
+                    "text": files[os.path.join(helpers, "part.jai")]}})
+    s.client.notify("textDocument/didChange", {"textDocument": {"uri": part_uri, "version": 2},
+                    "contentChanges": [{"text": '#load "extra.jai";\n' + files[os.path.join(helpers, "part.jai")]}]})
+    assert "helper_three" in global_completions()
+
+    # Through a load: shapes.jai now loads more_shapes.jai.
+    s.open("shapes.jai")
+    s.edit("shapes.jai", {"line": 0, "character": 0}, {"line": 0, "character": 0}, '#load "more_shapes.jai";\n')
+    assert "shape_count" in global_completions()

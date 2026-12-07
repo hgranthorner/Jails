@@ -329,6 +329,23 @@ a `Procedure_Call`, grouped by enclosing procedure), `callHierarchy/outgoingCall
 - [x] `get_file_links` ran with the file's analysis pool as the allocator, so the search's
   scratch arrays (freed into a pool: no-op) piled up until the next re-analysis. Scratch now
   goes in temp. Steady-state footprint editing `program.jai`: 114 -> 109MB.
+- [x] Linked files: `get_file_links` searched once per (file, candidate) pair, and
+  `parse_file` searched once per project file for dependents, on every parse. Now a `File_Graph`
+  is built once per analysis pass: each starting file is walked once (`reach_from`, cached),
+  linked files come out already ordered (files pre-sorted by path, no per-file sort), and
+  dependents of everything re-parsed are found by one reverse walk (`get_dependents`, in
+  `analyze_files` via `server.files_changed`). Same results as before (verified by running both
+  side by side over the tests, smoke runs and a synthetic project). Synthetic project, release
+  build:
+
+  | files | load before | load after | module edit before | after |
+  |---|---|---|---|---|
+  | 386 | 2.7s | 0.04s | 330ms | 3.6ms |
+  | 831 | 32s | 0.06s | (minutes) | 8ms |
+  | 1661 | (minutes) | 0.11s | (minutes) | 17ms |
+- [x] Found on the synthetic project: `#import` completion kept `File_Visit_Info` strings that
+  `visit_files` reuses, so with many local modules labels became garbage (invalid UTF-8 that
+  broke the client). Copied now.
 - Checked (release build, Dec 2026): no growth over 400 edit rounds on a copy of Jails (footprint
   flat after warm-up); smoke run of 26.9k requests with none over 50ms; after an edit,
   re-analysis ~4ms, semantic tokens ~12ms, completion ~2ms on `program.jai`; initialize plus
@@ -418,9 +435,9 @@ Phases 0–4 are done except 3.4. Possible next steps, roughly by value:
   pointer levels); `$T` used only inside another parameter's default isn't bound.
 - **Pointers in the type model**: `get_node_type` drops pointer levels, so hover/inlay hints
   recompute them with `pointer_depth`. (Completion offers `*` after `ptr.` via `path_is_pointer`.)
-- **Performance**: `get_file_links` is still a per-candidate graph search (quadratic in the
-  number of files per analysis), which could become a single traversal if projects get bigger.
-  Parsing big imports is ~100ms in a release build (it was ~1-2s in older notes, likely debug).
+- **Performance**: each file still stores its full linked-file list, so a project where every
+  file sees every other holds N² entries (1661 files: ~2.7M, ~43MB). Parsing big imports is
+  ~100ms in a release build (it was ~1-2s in older notes, likely debug).
 
 ## Out of scope for now
 - **Formatting** — needs a real Jai formatter; not something to bolt on here.

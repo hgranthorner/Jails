@@ -147,12 +147,14 @@ handle_completitions_load :: (request: LSP_Request_Message_Completion, file: *Pr
     visit_file :: (info: *File_Visit_Info, completions: *[..]LSP_Completion_Item) {
         if !info.is_directory && !contains(info.short_name, ".jai") return;
 
+        // visit_files reuses the buffers behind info's strings: copy them.
+        name := copy_string(info.short_name);
         array_add(completions, .{
-            label=info.short_name,
+            label=name,
             kind=xx (ifx info.is_directory then LSP_Completion_Item.Kind.Folder else LSP_Completion_Item.Kind.File),
-            insertText=info.short_name,
+            insertText=name,
             insertTextFormat=xx LSP_Completion_Item.Insert_Text_Format.SNIPPET,
-            labelDetails = .{ description=info.full_name }
+            labelDetails = .{ description=copy_string(info.full_name) }
         });
     }
 
@@ -180,7 +182,8 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
     visit_modules :: (info: *File_Visit_Info, completions: *[..]LSP_Completion_Item) {
         if !info.is_directory && !contains(info.short_name, ".jai") return;
 
-        module_name := info.short_name;
+        // visit_files reuses the buffers behind info's strings: copy them.
+        module_name := copy_string(info.short_name);
         if !info.is_directory {
             module_name = replace(info.short_name, ".jai", "");
         } else {
@@ -192,7 +195,7 @@ handle_completitions_import :: (request: LSP_Request_Message_Completion, directi
             kind=xx LSP_Completion_Item.Kind.Module,
             insertText=module_name,
             insertTextFormat=xx LSP_Completion_Item.Insert_Text_Format.SNIPPET,
-            labelDetails = .{ description=info.full_name }
+            labelDetails = .{ description=copy_string(info.full_name) }
         });
     }
 

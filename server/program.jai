@@ -221,16 +221,8 @@ parse_file :: (input_path: string, force := false) {
     // log("Parsed: % (nodes: %, declarations: %, pointer: %)", path, file.nodes.count, file.declarations.count, file);
 
     array_add_if_unique(*server.files_to_be_analyzed, file);
-
-    // We must revalidate all files that are using this file in some way.
-    files_using_this_file := get_files_that_use(file,, temp);
-    for file_using_this_file: files_using_this_file {
-        // if array_find(server.files_to_be_analyzed, file_using_this_file) {
-        //     continue;
-        // }
-
-        array_add_if_unique(*server.files_to_be_analyzed, file_using_this_file);
-    }
+    // Files that can see this one are re-analyzed too; analyze_files finds them all at once.
+    array_add_if_unique(*server.files_changed, file);
 }
 
 resolve_file_graph :: () {
@@ -262,11 +254,20 @@ clear_global_decls_cache :: () {
 analyze_files :: () {
     context_struct_dirty = true;
     clear_global_decls_cache();
+
+    resolve_file_graph();
+    graph := build_file_graph(,, temp);
+
+    // Everything that can see a changed file has to be re-analyzed.
+    if server.files_changed.count {
+        for get_dependents(*graph, server.files_changed,, temp) array_add_if_unique(*server.files_to_be_analyzed, it);
+
+        array_reset(*server.files_changed);
+    }
+
     for file: server.files_to_be_analyzed {
         release(*file.analysis_pool);
     }
-
-    resolve_file_graph();
 
     preload_file: *Program_File;
     runtime_support_file: *Program_File;
@@ -282,7 +283,7 @@ analyze_files :: () {
     }
 
     for file: server.files_to_be_analyzed {
-        linked_files := get_file_links(file,, pool_alloc(*file.analysis_pool));
+        linked_files := get_file_links(*graph, file,, pool_alloc(*file.analysis_pool));
 
         if file != preload_file && preload_file {
             array_add(*linked_files, .{ file=preload_file, from_import=true });
@@ -296,6 +297,180 @@ analyze_files :: () {
     }
 
     array_reset(*server.files_to_be_analyzed);
+}
+
+// --- File graph -----------------------------------------------------------------------------
+//
+// Which files see which. `#load`s are followed everywhere; an `#import` is followed into the
+// module's loads only, or further (its imports too) when it's a `using` import. Built once per
+// analysis pass in temp; each starting file is walked once (reach_from, cached in the graph)
+// instead of searching once per candidate file, which was quadratic in the number of files.
+
+File_Graph :: struct {
+    files: [..]*Program_File;           // server.files order (the order linked files start in).
+    index: Table(*Program_File, s32);
+    loaded_by: [][..]s32;               // Reverse #load edges.
+    imported_by: [][..]Import_Edge;     // Reverse #import edges.
+    reach_cache: Table(s32, []u8);      // reach_from results by root.
+    by_path: [..]s32;                   // Files sorted by path (the order linked files end up in).
+}
+
+Import_Edge :: struct {
+    from: s32;
+    is_using: bool;
+}
+
+build_file_graph :: () -> File_Graph {
+    graph: File_Graph;
+    for server.files {
+        table_add(*graph.index, it, cast(s32) graph.files.count);
+        array_add(*graph.files, it);
+    }
+
+    graph.loaded_by = NewArray(graph.files.count, [..]s32);
+    graph.imported_by = NewArray(graph.files.count, [..]Import_Edge);
+    for file, from: graph.files {
+        for file.loads {
+            to := file_index(*graph, it.target);
+            if to >= 0 array_add(*graph.loaded_by[to], cast(s32) from);
+        }
+        for file.imports {
+            to := file_index(*graph, it.target);
+            if to >= 0 array_add(*graph.imported_by[to], .{cast(s32) from, it.is_using});
+        }
+    }
+
+    for graph.files array_add(*graph.by_path, cast(s32) it_index);
+    quick_sort(graph.by_path, *graph, (a: s32, b: s32, graph: *File_Graph) -> int {
+        return compare(graph.files[a].path, graph.files[b].path);
+    });
+    return graph;
+}
+
+file_index :: (graph: *File_Graph, file: *Program_File) -> s32 {
+    if !file return -1;
+    found := table_find_pointer(*graph.index, file);
+    if !found return -1;
+    return found.*;
+}
+
+// What the old per-candidate search found from `root`, in one walk, with its rules intact: a file
+// is expanded only the first time it's reached (in the mode it was reached in), and it counts as
+// from_import when root's first edge on the way was an #import.
+// reached[i]: 0 = not reached, 1 = through one of root's #loads, 2 = through one of its #imports.
+reach_from :: (graph: *File_Graph, root: s32) -> []u8 {
+    cached := table_find_pointer(*graph.reach_cache, root);
+    if cached return cached.*;
+
+    walk :: (graph: *File_Graph, reached: []u8, file: *Program_File, loads_only: bool, kind: u8) {
+        if !loads_only for file.imports {
+            to := file_index(graph, it.target);
+            if to < 0 || reached[to] continue;
+            next := ifx kind then kind else cast(u8) 2;
+            reached[to] = next;
+            walk(graph, reached, it.target, !it.is_using, next);
+        }
+        for file.loads {
+            to := file_index(graph, it.target);
+            if to < 0 || reached[to] continue;
+            next := ifx kind then kind else cast(u8) 1;
+            reached[to] = next;
+            walk(graph, reached, it.target, loads_only, next);
+        }
+    }
+
+    reached := NewArray(graph.files.count, u8);
+    walk(graph, reached, graph.files[root], false, 0);
+    table_add(*graph.reach_cache, root, reached);
+    return reached;
+}
+
+// Files linked to `file`: itself, then what it and the files that #load it can see, with the
+// old search's from_import. Ordered for deterministic name lookup: the file itself, then loaded
+// files, then imports, each by path.
+get_file_links :: (graph: *File_Graph, file: *Program_File) -> [..]Linked_File {
+    linked_files: [..]Linked_File;
+    linked_files.allocator = context.allocator; // The file's analysis pool; the rest is scratch.
+    push_allocator(temp);
+
+    self := file_index(graph, file);
+    if self < 0 return linked_files;
+
+    // Files that #load this one, directly or through other loads (reverse walk), in graph order.
+    is_loader := NewArray(graph.files.count, bool);
+    stack: [..]s32;
+    array_add(*stack, self);
+    while stack.count {
+        current := pop(*stack);
+        for graph.loaded_by[current] {
+            if is_loader[it] continue;
+            is_loader[it] = true;
+            array_add(*stack, it);
+        }
+    }
+    loaders: [..]s32;
+    for is_loader if it array_add(*loaders, cast(s32) it_index);
+
+    // How each candidate is seen: 0 = not, 1 = loaded, 2 = imported. A file reachable from
+    // several loaders takes what the first one (in graph order) says, as the old search did.
+    seen := NewArray(graph.files.count, u8);
+    own := reach_from(graph, self);
+    for candidate: 0..graph.files.count-1 {
+        if candidate == self continue;
+        for loader: loaders {
+            if loader == candidate { seen[candidate] = 1; break; }
+            reached := reach_from(graph, loader)[candidate];
+            if reached { seen[candidate] = reached; break; }
+        }
+        if !seen[candidate] seen[candidate] = own[candidate];
+    }
+
+    // Already in the final order: self, then loaded files by path, then imports by path.
+    array_reserve(*linked_files, graph.files.count);
+    array_add(*linked_files, .{file = file, from_import = false});
+    for graph.by_path if it != self && seen[it] == 1 array_add(*linked_files, .{file = graph.files[it], from_import = false});
+    for graph.by_path if it != self && seen[it] == 2 array_add(*linked_files, .{file = graph.files[it], from_import = true});
+
+    return linked_files;
+}
+
+// Files that can see any of `changed` (excluding them unless through a cycle): one reverse walk.
+// Forward, a path from a file (which starts in full mode) may take #loads and `using` #imports
+// freely, and at most one plain #import, after which only #loads. Walking backwards, state
+// TAIL means "the rest of the path is #loads only" and FULL "the rest needs full mode".
+get_dependents :: (graph: *File_Graph, changed: []*Program_File) -> [..]*Program_File {
+    TAIL :: 0;
+    FULL :: 1;
+    seen := NewArray(graph.files.count * 2, bool,, temp);
+    Visit :: struct { file: s32; state: s32; }
+    stack: [..]Visit;
+    stack.allocator = temp;
+
+    for changed {
+        index := file_index(graph, it);
+        if index < 0 continue;
+        array_add(*stack, .{index, TAIL});
+        array_add(*stack, .{index, FULL});
+    }
+
+    is_dependent := NewArray(graph.files.count, bool,, temp);
+    while stack.count {
+        v := pop(*stack);
+        visit :: (to: s32, state: s32) #expand {
+            if seen[to * 2 + state] return;
+            seen[to * 2 + state] = true;
+            is_dependent[to] = true;
+            array_add(*stack, .{to, state});
+        }
+        for graph.loaded_by[v.file] visit(it, v.state);
+        for graph.imported_by[v.file] {
+            if it.is_using || v.state == TAIL visit(it.from, FULL);
+        }
+    }
+
+    result: [..]*Program_File;
+    for is_dependent if it array_add(*result, graph.files[it_index]);
+    return result;
 }
 
 Node_Visit_Data :: struct {
@@ -492,75 +667,6 @@ get_node_by_location :: (file: *Program_File, location: Node.Location, filter: N
     }
 
     return nearest_node;
-}
-
-get_file_links :: (file: *Program_File) -> [..]Linked_File {
-    // Only the result goes in the caller's allocator (the file's analysis pool). The search's
-    // scratch arrays go in temp: freeing them in a pool does nothing, and on a project load they
-    // came to ~9.5MB that stayed until the next re-analysis.
-    linked_files: [..]Linked_File;
-    linked_files.allocator = context.allocator;
-    push_allocator(temp);
-
-    files_that_load_this_file := get_files_that_load(file);
-    defer array_free(files_that_load_this_file);
-
-    for server.files {
-        from_import: bool;
-
-        if file != it {
-            is_avaiable_from_one_of_the_parents: bool;
-
-            for file_that_load_this_file: files_that_load_this_file {
-                already_checked: [..]*Program_File;
-                defer array_free(already_checked);
-
-                if file_that_load_this_file == it {
-                    is_avaiable_from_one_of_the_parents = true;
-                    break;
-                }
-
-                avaiable, from_import= := is_avaiable_from(file_that_load_this_file, it, *already_checked);
-                if !avaiable continue;
-
-                is_avaiable_from_one_of_the_parents = true;
-                break;
-            }
-
-            already_checked: [..]*Program_File;
-            defer array_free(already_checked);
-
-            if !is_avaiable_from_one_of_the_parents {
-                avaiable, from_import= := is_avaiable_from(file, it, *already_checked);
-                if !avaiable continue;
-            }
-        }
-
-        array_add(*linked_files, .{ file=it, from_import=from_import });
-    }
-
-    // server.files is a hash table, so its order varies between runs (paths differ). Sort so that
-    // name lookups are deterministic: the file itself, then loaded files, then imports, by path.
-    rank :: (file: *Program_File, link: Linked_File) -> int {
-        if link.file == file return 0;
-        if !link.from_import return 1;
-        return 2;
-    }
-    for i: 1..linked_files.count-1 { // Insertion sort; stable and the list is small.
-        j := i;
-        while j > 0 {
-            a := linked_files[j - 1];
-            b := linked_files[j];
-            ra := rank(file, a);
-            rb := rank(file, b);
-            if ra < rb || (ra == rb && compare(a.file.path, b.file.path) <= 0) break;
-            linked_files[j - 1] = b;
-            linked_files[j] = a;
-            j -= 1;
-        }
-    }
-
-    return linked_files;
 }
 
 add_all_fields_of :: (decls: *[..]*Declaration, node: *Node, filter_name: string = "") {
@@ -1248,82 +1354,6 @@ is_global :: (node: *Node, from_file: *Program_File, it_file: *Program_File, fro
     }
 
     return false;
-}
-
-get_files_that_use :: (target_file: *Program_File) -> []*Program_File {
-    files: [..]*Program_File;
-
-    for file: server.files {
-        already_checked: [..]*Program_File;
-        defer array_free(already_checked);
-        if !is_avaiable_from(file, target_file, *already_checked) continue;
-        array_add(*files, file);
-    }
-
-    return files;
-}
-
-get_files_that_load :: (target_file: *Program_File) -> []*Program_File {
-    files: [..]*Program_File;
-
-    for file: server.files {
-        already_checked: [..]*Program_File;
-        defer array_free(already_checked);
-        if !is_avaiable_from(file, target_file, *already_checked, true) continue;
-        array_add(*files, file);
-    }
-
-    return files;
-}
-
-is_avaiable_from :: (file: *Program_File, target: *Program_File, already_checked: *[..]*Program_File, $loads_only := false) -> bool, bool {
-    from_import: bool;
-    loaded: bool;
-
-    #if !loads_only {
-        for file.imports {
-            if !it.target continue;
-            if array_find(already_checked.*, it.target) continue;
-            array_add(already_checked, it.target);
-
-            if it.target == target {
-                from_import = true;
-                loaded = true;
-                break;
-            }
-
-            found: bool;
-            if it.is_using {
-                found = is_avaiable_from(it.target, target, already_checked, false);
-            } else {
-                found = is_avaiable_from(it.target, target, already_checked, true);
-            }
-
-            if found {
-                from_import = true;
-                loaded = true;
-                break;
-            }
-        }
-    }
-
-    for file.loads {
-        if !it.target continue;
-        if array_find(already_checked.*, it.target) continue;
-        array_add(already_checked, it.target);
-
-        if it.target == target {
-            loaded = true;
-            break;
-        }
-
-        if is_avaiable_from(it.target, target, already_checked, loads_only) {
-            loaded = true;
-            break;
-        }
-    }
-
-    return loaded, from_import;
 }
 
 get_node_nearest_block :: (node: *Node) -> *Block {

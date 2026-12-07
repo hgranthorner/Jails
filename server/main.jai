@@ -34,6 +34,7 @@ Server :: struct {
     project_root: string;
     files: Table(string, *Program_File);
     files_to_be_analyzed: [..]*Program_File;
+    files_changed: [..]*Program_File; // Re-parsed since the last analysis (their dependents get re-analyzed).
 
     config_lock: Mutex; // Guards the config fields above (read by the diagnostics thread).
 
@@ -819,6 +820,7 @@ main :: () {
     defer deinit(*server.files);
 
     server.files_to_be_analyzed.allocator = context.default_allocator;
+    server.files_changed.allocator = context.default_allocator;
 
     init(*server.config_lock);
     init_memory_files();

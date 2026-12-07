@@ -80,7 +80,7 @@ handle_did_change_watched_files :: (notification: LSP_Did_Change_Watched_Files) 
         if change.type == FILE_CHANGE_DELETED {
             reset_file(file);
             array_add_if_unique(*server.files_to_be_analyzed, file);
-            for get_files_that_use(file) array_add_if_unique(*server.files_to_be_analyzed, it);
+            array_add_if_unique(*server.files_changed, file); // Its dependents get re-analyzed.
         } else {
             parse_file(path, true);
         }
