@@ -255,6 +255,7 @@ clear_global_decls_cache :: () {
     }
     table_reset(*global_decls_cache);
     clear_expansion_iterators_cache();
+    clear_scope_bound_declarations_cache();
     reset_call_type_cache();
 }
 
@@ -603,7 +604,9 @@ add_all_fields_of :: (decls: *[..]*Declaration, node: *Node, filter_name: string
                     continue;
                 }
 
+                if !begin_expanding_using_member(member) continue;
                 used_type := get_node_type(used_expression);
+                end_expanding_using_member();
                 if !used_type {
                     continue;
                 }
@@ -659,13 +662,24 @@ apply_using_filter :: (decls: *[..]*Declaration, start: int, _using: *Using) {
 skip_using: *Using;
 
 add_decls_from_using :: (decls: *[..]*Declaration, _using: *Using, name: string) {
-    if skip_using == _using || !_using.expression || _using.expression.kind != .IDENTIFIER return;
-
-    ident := cast(*Identifier) _using.expression;
+    if skip_using == _using || !_using.expression return;
+    if _using.expression.kind != .IDENTIFIER && _using.expression.kind != .PROCEDURE_CALL return;
 
     copied_using := skip_using;
     skip_using = _using;
     defer skip_using = copied_using; // Restore on every path, or later lookups skip this using.
+
+    // `using Make_Counter();` / `using s;` on a Scope: the names bound into it.
+    scope_decl := using_scope_declaration(_using.expression);
+    if scope_decl {
+        start := decls.count;
+        for get_scope_bound_declarations(scope_decl) {
+            if name.count == 0 || it.name == name array_add(decls, it);
+        }
+        apply_using_filter(decls, start, _using);
+        return;
+    }
+    if _using.expression.kind != .IDENTIFIER return;
 
     used_type := get_node_type(_using.expression);
     if !used_type return;
@@ -673,6 +687,90 @@ add_decls_from_using :: (decls: *[..]*Declaration, _using: *Using, name: string)
     start := decls.count;
     add_all_fields_of(decls, used_type, name);
     apply_using_filter(decls, start, _using);
+}
+
+// --- using a Scope (Jai beta 0.3.002) ------------------------------------------------------
+//
+// `using Make_Counter();` where the macro ends in `return,macro_constant scope;`, or `using s;`
+// where `s :: #scope_make(...)`, brings in the names bound into that scope with
+// `#scope_bind(s)(a, b)`: the macro's locals `a` and `b`.
+
+// The `s :: #scope_make(...)` declaration a `using` expression stands for, or null.
+using_scope_declaration :: (expression: *Node, depth := 0) -> *Declaration {
+    if !expression || depth > 4 return null;
+
+    if expression.kind == .IDENTIFIER {
+        decls := get_identifier_decls(cast(*Identifier) expression);
+        if decls.count == 0 return null;
+        decl := decls[0];
+        if !decl.expression || decl.expression.kind != .DIRECTIVE_GET_SCOPE return null;
+        if (cast(*Directive_Get_Scope) decl.expression).scope_kind != .MAKE return null;
+        return decl;
+    }
+
+    if expression.kind == .PROCEDURE_CALL {
+        call := cast(*Procedure_Call) expression;
+        if !call.procedure return null;
+        type := get_node_type(call.procedure, stop_at_procedure = true);
+        if !type || type.kind != .PROCEDURE return null;
+        procedure := cast(*Procedure) type;
+        if !procedure.body return null;
+
+        file := get_file(procedure.location.file);
+        if !file return null;
+        for node: file.nodes {
+            if node.kind != .RETURN || !contains(procedure.body.location, node.location) continue;
+            _return := cast(*Return) node;
+            if !_return.macro_constant || _return.returns.count != 1 continue;
+            return using_scope_declaration(_return.returns[0], depth + 1);
+        }
+    }
+
+    return null;
+}
+
+// Per scope declaration; holds AST pointers, so cleared with global_decls_cache.
+scope_bound_declarations_cache: Table(*Declaration, [..]*Declaration);
+
+// The declarations bound into the scope `scope_decl` makes: `a` and `b` of `#scope_bind(s)(a, b)`.
+get_scope_bound_declarations :: (scope_decl: *Declaration) -> []*Declaration {
+    cached := table_find_pointer(*scope_bound_declarations_cache, scope_decl);
+    if cached return cached.*;
+
+    result: [..]*Declaration;
+    result.allocator = context.default_allocator;
+
+    file := get_file(scope_decl.location.file);
+    if file {
+        // Binds into it are in the same procedure (scopes are compile-time constants made there).
+        region := scope_decl.location;
+        owner := get_node_nearest_parent(scope_decl, kind => kind == .PROCEDURE, limit = 64);
+        if owner region = owner.location;
+
+        for node: file.nodes {
+            if node.kind != .DIRECTIVE_SCOPE_BIND || !contains(region, node.location) continue;
+            bind := cast(*Directive_Scope_Bind) node;
+            if !bind.scope || bind.scope.kind != .IDENTIFIER continue;
+
+            targets := get_identifier_decls(cast(*Identifier) bind.scope);
+            if targets.count == 0 || !same_declaration(targets[0], scope_decl) continue;
+
+            for bound: bind.names {
+                if bound.kind != .IDENTIFIER continue;
+                decls := get_identifier_decls(cast(*Identifier) bound);
+                if decls.count > 0 array_add_if_unique(*result, decls[0]);
+            }
+        }
+    }
+
+    if !scope_bound_declarations_cache.allocator.proc scope_bound_declarations_cache.allocator = context.default_allocator;
+    table_set(*scope_bound_declarations_cache, scope_decl, result);
+    return result;
+}
+
+clear_scope_bound_declarations_cache :: () {
+    for scope_bound_declarations_cache array_free(it,, context.default_allocator);
+    table_reset(*scope_bound_declarations_cache);
 }
 
 get_declarations_from_for :: (decls: *[..]*Declaration, node: *Node, from_loc: *Node.Location, name := "") {
@@ -2222,6 +2320,26 @@ get_block_member_type :: (block: *Block, ident: *Identifier, solve_array := fals
     return get_node_type(decl, solve_array);
 }
 
+// `using` members (of structs) whose type is being resolved further up the stack. Resolving a
+// using member's type can come back to the same member: an unresolvable
+// `using specific: Platform_Type` (e.g. its declaration is in an #if branch for another
+// platform) makes the type lookup search the struct's own members again, which recursed to the
+// depth limit and logged an error.
+expanding_using_members: [16]*Node;
+expanding_using_count: int;
+
+begin_expanding_using_member :: (member: *Node) -> bool {
+    for 0..expanding_using_count-1 if expanding_using_members[it] == member return false;
+    if expanding_using_count >= expanding_using_members.count return false;
+    expanding_using_members[expanding_using_count] = member;
+    expanding_using_count += 1;
+    return true;
+}
+
+end_expanding_using_member :: () {
+    expanding_using_count -= 1;
+}
+
 get_block_member :: (block: *Block, ident: *Identifier) -> *Declaration {
     if !block return null;
     if !enter_resolve() return null;
@@ -2257,7 +2375,9 @@ get_block_member :: (block: *Block, ident: *Identifier) -> *Declaration {
                     continue;
                 }
 
+                if !begin_expanding_using_member(member) continue;
                 used_type := get_node_type(used_expression);
+                end_expanding_using_member();
                 if used_type && !(member.kind == .USING && using_hides(cast(*Using) member, ident.name)) {
                     decl := get_member_in(used_type, ident);
                     if decl && decl.name == ident.name {

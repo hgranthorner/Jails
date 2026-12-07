@@ -360,6 +360,20 @@ possible.
 - [x] `for table` over `Hash_Table` (`it: Entity`, `it_index: string`, `for *` gives
   `*Entity`), via polymorphic struct instances below.
 
+## Jai beta 0.3.002 (using a Scope)
+
+- [x] Parser: `return,macro_constant x` sets `Return.macro_constant` (it parsed as returning two
+  values, `macro_constant` and `x`). The CHANGELOG's one-list `#scope_bind(scope, x)` is a typo;
+  the compiler only accepts `#scope_bind(scope)(x)`.
+- [x] `using Macro();` where the macro ends in `return,macro_constant scope;` (and `using s;` with
+  `s :: #scope_make(...)`) brings in the names bound with `#scope_bind(s)(...)`: definition,
+  hover and completion on `state` after Simp's `using CheckInit();`. Unbound macro locals stay
+  hidden (`using_scope_declaration`, `get_scope_bound_declarations`).
+- [x] Found by a smoke run on Simp: a struct `using` member of an unresolvable type
+  (`using specific: Texture_Platform_Specific` without the backend loaded) recursed to the depth
+  limit on every sibling lookup and logged errors. Using members being expanded are now skipped
+  if reached again (`begin_expanding_using_member`).
+
 ## Polymorphic struct parameters
 
 - [x] Members typed with a struct parameter resolve to the instantiation's argument:

@@ -179,3 +179,20 @@ def method_style_completion_rewrites_receiver_into_first_argument(s):
 def method_style_completion_only_for_matching_first_parameter(s):
     labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "only_member"))]
     assert "takes" not in labels and "heal" not in labels, labels  # a: Only_Xy
+
+
+@test("language", fresh=True)
+def unresolvable_using_member_does_not_recurse(s):
+    # `using specific: Platform_Specific;` where the type isn't visible (e.g. declared in an #if
+    # branch for another platform, like Simp's Texture). Looking up a sibling member searched the
+    # struct's own members again through that using, until the depth limit logged an error.
+    d = s.open("main.jai")
+    end = len(d.text.split("\n")) - 1
+    s.edit("main.jai", {"line": end, "character": 0}, {"line": end, "character": 0},
+           "Platform_Texture :: struct {\n    width: s32;\n    count: u16 = 1;\n    using specific: Missing_Platform_Specific;\n}\n")
+    s.semantic_tokens("main.jai")
+    line = len(d.text.split("\n")) - 4  # `    count: u16 = 1;`
+    assert d.line(line).strip().startswith("count"), d.line(line)
+    s.request("textDocument/typeDefinition", {"textDocument": {"uri": d.uri}, "position": {"line": line, "character": 5}})
+    s.request("textDocument/hover", {"textDocument": {"uri": d.uri}, "position": {"line": line, "character": 5}})
+    assert s.client.errors_logged() == [], s.client.errors_logged()

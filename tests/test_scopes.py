@@ -126,3 +126,19 @@ def for_expansion_member_completion(s):
     labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "bound_member"))]
     assert labels[:2] == ["name", "hp"], labels
 
+
+
+# --- 0.3.002: using a Scope returned by a macro ----------------------------------
+
+@test("scopes")
+def using_macro_scope_resolves_bound_names(s):
+    assert definition_text(s, "using_scope_name") == ("main.jai", "total := 10;")
+    got = hover_code(s, "using_scope_name")
+    assert got == "total: int", got
+
+
+@test("scopes")
+def using_macro_scope_completes_only_bound_names(s):
+    labels = [c["label"] for c in s.request("textDocument/completion", s.at("main.jai", "using_scope_complete"))]
+    assert "total" in labels and "label" in labels, labels[:60]
+    assert "hidden" not in labels, "unbound macro local leaked into the caller"

@@ -59,8 +59,30 @@ Leave :: (caller := #scope_caller) #expand {
     defer,scope(cal/*|defer_scope*/ler) print("Done with caller's scope.\n");
 }
 
+// Jai beta 0.3.002: a macro returns a Scope as a constant, and the caller `using`s it.
+Make_Counter :: () -> Scope #expand {
+    scope :: #scope_make(null);
+    total := 10;
+    label := "count";
+    hidden := 1; // Not bound: invisible to the caller.
+    #scope_bind(scope)(total, label);
+    return,macro_constant scope;
+}
+
+Five :: () -> int #expand {
+    return,macro_constant 5;
+}
+
+uses_macro_scope :: () {
+    using Make_Counter();
+    five :: Five();
+    print("% % %\n", tot/*|using_scope_name*/al, label, five);
+    /*|using_scope_complete*/
+}
+
 main :: () {
     value := 23;
+    uses_macro_scope();
     Add_Values();
     Leave();
 

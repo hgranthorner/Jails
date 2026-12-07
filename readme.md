@@ -31,6 +31,8 @@ Added in this fork:
   `Hash_Table`, `table_find_pointer` returning `*Value_Type`), polymorphic procedures
   (`array_add(*a) -> *T`, `peek`, `(p: *Pool($T)) -> *T`, `-> Pool(T)`), and hover shows
   instances with their arguments (`Pool(Entity)`)
+- Jai beta 0.3.002: `return,macro_constant`, and `using Macro();` brings the names the macro
+  binds into its returned Scope into the caller
 - Jai beta 0.3.001 scopes: the `#scope_*` directives, `#scope_bind`, `defer,scope(...)`,
   `push_context,defer_pop(...)` and `return,invoker` parse, and loop variables of
   `for_expansion`s are typed from what they bind (`#scope_bind(iterators)(it, it_index)` or
